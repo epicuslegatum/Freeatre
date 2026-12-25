@@ -18,12 +18,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.Json
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.showApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.LocationType
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
+import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.jellyfin.sdk.model.api.request.GetNextUpRequest
 import org.jellyfin.sdk.model.api.request.GetResumeItemsRequest
 import org.jellyfin.sdk.model.serializer.UUIDSerializer
@@ -124,6 +128,159 @@ class LatestNextUpService
                     }
 
             return nextUp
+        }
+
+        /**
+         * Get the single Continue Watching row: movies & episodes in progress plus, for every other
+         * series being watched, the episode picked by [chooseNextEpisode]. Each series appears once.
+         */
+        suspend fun getContinueWatching(
+            userId: UUID,
+            limit: Int,
+            enableRewatching: Boolean,
+            maxDays: Int,
+            useSeriesForPrimary: Boolean = true,
+        ): List<BaseItem> =
+            withContext(WholphinDispatchers.IO) {
+                val resume =
+                    getResume(userId, limit, true, useSeriesForPrimary)
+                        .sortedByDescending { it.data.userData?.lastPlayedDate ?: LocalDateTime.MIN }
+                        .distinctBy { it.data.seriesId ?: it.id }
+                val resumeSeries = resume.mapNotNull { it.data.seriesId }.toSet()
+                val serverNextUp =
+                    getNextUp(userId, limit, enableRewatching, false, maxDays, useSeriesForPrimary)
+                        .filter { it.data.seriesId !in resumeSeries }
+                if (enableRewatching) {
+                    // Rewatching has no "unplayed" episodes to choose from, so use the server's choice
+                    return@withContext buildCombined(resume, serverNextUp)
+                }
+
+                val removedSeries = getRemovedFromNextUp(userId)
+                val cutoff = maxDays.takeIf { it > 0 }?.let { LocalDateTime.now().minusDays(it.toLong()) }
+                val candidates =
+                    (getRecentlyWatchedSeries(userId) + serverNextUp.mapNotNull { it.data.seriesId })
+                        .distinct()
+                        .filter { it !in resumeSeries }
+                        .take(MAX_SERIES)
+                val semaphore = Semaphore(5)
+                val chosen =
+                    removeFinishedSeries(userId, candidates)
+                        .take(limit)
+                        .map { seriesId ->
+                            async(WholphinDispatchers.IO) {
+                                try {
+                                    semaphore.withPermit { getSeriesNextEpisode(userId, seriesId) }
+                                } catch (ex: ApiClientException) {
+                                    Timber.e(ex, "Error fetching episodes for %s", seriesId)
+                                    null
+                                }
+                            }
+                        }.awaitAll()
+                        .filterNotNull()
+                        .filter { cutoff == null || it.lastPlayed >= cutoff }
+                        .filter { next -> removedSeries[next.seriesId]?.let { next.lastPlayed > it } ?: true }
+                        .associateBy { it.episodeId }
+
+                val episodes =
+                    if (chosen.isEmpty()) {
+                        emptyList()
+                    } else {
+                        api.libraryApi
+                            .getItems(
+                                GetItemsRequest(
+                                    userId = userId,
+                                    ids = chosen.keys,
+                                    fields = SlimItemFields,
+                                    enableTotalRecordCount = false,
+                                ),
+                            ).content.items
+                            .map { BaseItem(it, useSeriesForPrimary) }
+                    }
+                val now = LocalDateTime.now()
+                (resume + episodes)
+                    .sortedByDescending { item ->
+                        val next = chosen[item.id]
+                        if (next == null) {
+                            item.data.userData?.lastPlayedDate ?: LocalDateTime.MIN
+                        } else {
+                            // A newly aired episode moves its series back to the front
+                            val aired = item.data.premiereDate?.takeIf { it <= now }
+                            maxOf(next.lastPlayed, aired ?: LocalDateTime.MIN)
+                        }
+                    }.take(limit)
+            }
+
+        private suspend fun getRecentlyWatchedSeries(userId: UUID): List<UUID> =
+            api.libraryApi
+                .getItems(
+                    GetItemsRequest(
+                        userId = userId,
+                        recursive = true,
+                        includeItemTypes = listOf(BaseItemKind.EPISODE),
+                        isPlayed = true,
+                        sortBy = listOf(ItemSortBy.DATE_PLAYED),
+                        sortOrder = listOf(SortOrder.DESCENDING),
+                        limit = RECENT_EPISODES,
+                        enableImages = false,
+                        enableTotalRecordCount = false,
+                    ),
+                ).content.items
+                .mapNotNull { it.seriesId }
+                .distinct()
+
+        /**
+         * Drops fully watched series up front so their episodes don't need to be fetched
+         */
+        private suspend fun removeFinishedSeries(
+            userId: UUID,
+            seriesIds: List<UUID>,
+        ): List<UUID> {
+            if (seriesIds.isEmpty()) return emptyList()
+            val finished =
+                api.libraryApi
+                    .getItems(
+                        GetItemsRequest(
+                            userId = userId,
+                            ids = seriesIds,
+                            enableUserData = true,
+                            enableImages = false,
+                            enableTotalRecordCount = false,
+                        ),
+                    ).content.items
+                    .filter { it.userData?.played == true }
+                    .map { it.id }
+                    .toSet()
+            return seriesIds.filter { it !in finished }
+        }
+
+        private suspend fun getSeriesNextEpisode(
+            userId: UUID,
+            seriesId: UUID,
+        ): SeriesNextEpisode? {
+            val episodes =
+                api.showApi
+                    .getEpisodes(
+                        GetEpisodesRequest(
+                            seriesId = seriesId,
+                            userId = userId,
+                            isMissing = false,
+                            enableUserData = true,
+                            enableImages = false,
+                        ),
+                    ).content.items
+                    .filter { it.locationType != LocationType.VIRTUAL }
+                    .map {
+                        EpisodeProgress(
+                            id = it.id,
+                            season = it.parentIndexNumber,
+                            episode = it.indexNumber,
+                            played = it.userData?.played == true,
+                            lastPlayed = it.userData?.lastPlayedDate,
+                        )
+                    }
+            val next = chooseNextEpisode(episodes) ?: return null
+            val lastPlayed = episodes.mapNotNull { it.lastPlayed }.maxOrNull() ?: LocalDateTime.MIN
+            return SeriesNextEpisode(seriesId, next.id, lastPlayed)
         }
 
         /**
@@ -265,8 +422,24 @@ class LatestNextUpService
 
         companion object {
             const val REMOVED_KEY = "removeNextUp"
+
+            /**
+             * How many recently played episodes to look through when finding which series are being watched
+             */
+            private const val RECENT_EPISODES = 300
+
+            /**
+             * How many series to consider. IDs are sent in the URL, so this keeps it within server limits.
+             */
+            private const val MAX_SERIES = 100
         }
     }
+
+private data class SeriesNextEpisode(
+    val seriesId: UUID,
+    val episodeId: UUID,
+    val lastPlayed: LocalDateTime,
+)
 
 @Serializable
 data class RemovedSeriesIds(

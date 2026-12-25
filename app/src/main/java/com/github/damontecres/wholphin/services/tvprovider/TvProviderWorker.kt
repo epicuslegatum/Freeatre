@@ -170,15 +170,7 @@ class TvProviderWorker
             userId: UUID,
             enableRewatching: Boolean,
             maxDaysNextUp: Int,
-        ): List<BaseItem> {
-            val resumeItems = latestNextUpService.getResume(userId, 10, true)
-            val seriesIds = resumeItems.mapNotNull { it.data.seriesId }
-            val nextUpItems =
-                latestNextUpService
-                    .getNextUp(userId, 10, enableRewatching, false, maxDaysNextUp)
-                    .filter { it.data.seriesId != null && it.data.seriesId !in seriesIds }
-            return latestNextUpService.buildCombined(resumeItems, nextUpItems)
-        }
+        ): List<BaseItem> = latestNextUpService.getContinueWatching(userId, 20, enableRewatching, maxDaysNextUp)
 
         private suspend fun getCurrentTvChannelNextUp(): List<WatchNextProgram> =
             context.contentResolver

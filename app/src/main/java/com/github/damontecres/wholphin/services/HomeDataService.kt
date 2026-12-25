@@ -132,23 +132,14 @@ class HomeDataService
                 }
 
                 is HomeRowConfig.ContinueWatchingCombined -> {
-                    val resume =
-                        latestNextUpService.getResume(
-                            userDto.id,
-                            limit,
-                            true,
-                            row.viewOptions.useSeries,
-                        )
-                    val nextUp =
-                        latestNextUpService.getNextUp(
+                    val combined =
+                        latestNextUpService.getContinueWatching(
                             userDto.id,
                             limit,
                             prefs.enableRewatchingNextUp,
-                            false,
                             prefs.maxDaysNextUp,
                             row.viewOptions.useSeries,
                         )
-                    val combined = latestNextUpService.buildCombined(resume, nextUp)
 
                     Success(
                         title = ResStringProvider(R.string.continue_watching),
