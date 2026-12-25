@@ -1,0 +1,91 @@
+name: Freeatre build
+
+on:
+  push:
+    branches:
+      - main
+      - freeatre/**
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  RELEASE_TAG: latest-build
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx12g -XX:MaxMetaspaceSize=1024m'"
+
+jobs:
+  build:
+    if: github.repository != 'damontecres/Wholphin'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # Need the history to work out the version
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Check for prebuilt decoders and MPV
+        env:
+          PACKAGES_USER: ${{ secrets.EXTENSIONS_USERNAME || github.actor }}
+          PACKAGES_TOKEN: ${{ secrets.EXTENSIONS_PASSWORD || secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/^wholphin-extensions = "\(.*\)"/\1/p' gradle/libs.versions.toml)
+          url="https://maven.pkg.github.com/damontecres/wholphin-extensions/com/github/damontecres/wholphin/mpv/wholphin-mpv/$version/wholphin-mpv-$version.pom"
+          if curl -sfL -o /dev/null -u "$PACKAGES_USER:$PACKAGES_TOKEN" "$url"; then
+            echo "ORG_GRADLE_PROJECT_WholphinExtensionsUsername=$PACKAGES_USER" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_WholphinExtensionsPassword=$PACKAGES_TOKEN" >> "$GITHUB_ENV"
+            echo "EXTENSIONS=included" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Could not download the prebuilt decoders and MPV, building without them"
+            echo "EXTENSIONS=not included" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        env:
+          KEY_ALIAS: "${{ secrets.KEY_ALIAS }}"
+          KEY_PASSWORD: "${{ secrets.KEY_PASSWORD }}"
+          KEY_STORE_PASSWORD: "${{ secrets.KEY_STORE_PASSWORD }}"
+          SIGNING_KEY: "${{ secrets.SIGNING_KEY }}"
+        run: |
+          export FREEATRE_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
+          if [[ -n "$KEY_ALIAS" ]]; then
+            ./gradlew assembleDefaultRelease
+            echo "BUILD_TYPE=release" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key is set up, so this is a debug build that can't update an earlier one"
+            ./gradlew assembleDefaultDebug
+            echo "BUILD_TYPE=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir out
+          for apk in app/build/outputs/apk/default/"$BUILD_TYPE"/*.apk; do
+            abi=$(grep -oE -- '-(arm64-v8a|armeabi-v7a|x86_64)\.apk$' <<< "$apk" || true)
+            cp "$apk" "out/Freeatre-$BUILD_TYPE${abi:-.apk}"
+          done
+          ls -l out
+          {
+            echo "Built from \`$GITHUB_REF_NAME\` ($GITHUB_SHA)."
+            echo
+            echo "- NVIDIA Shield: \`Freeatre-$BUILD_TYPE-arm64-v8a.apk\`, or \`Freeatre-$BUILD_TYPE.apk\` for any device"
+            echo "- Extra decoders and MPV: $EXTENSIONS"
+          } > notes.md
+          gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
+          gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" \
+            --title "$(git describe --tags --long --match 'v*')" -F notes.md out/*.apk
+
+      - name: Test
+        run: ./gradlew testDefaultDebugUnitTest

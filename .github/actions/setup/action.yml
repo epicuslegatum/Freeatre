@@ -4,6 +4,10 @@ description: "Setup the environment"
 runs:
   using: "composite"
   steps:
+    # Versions come from the upstream tags, which forks don't always have
+    - name: Fetch upstream version tags
+      shell: bash
+      run: git fetch --no-tags https://github.com/damontecres/Wholphin.git '+refs/tags/v*:refs/tags/v*'
     # Setup the SDKs
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7

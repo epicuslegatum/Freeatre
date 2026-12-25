@@ -1,3 +1,16 @@
+# Freeatre
+
+A personal fork of [Wholphin](https://github.com/damontecres/Wholphin), an Android TV client for Jellyfin. The upstream README follows.
+
+What's different so far:
+
+- Its own name and app ID, so it installs alongside Wholphin
+- Continue Watching shows each series once: the episode in progress, or else the earliest unplayed episode of the most recently watched season
+
+Builds are published to [latest-build](https://github.com/epicuslegatum/Freeatre/releases/tag/latest-build).
+
+---
+
 # Wholphin - an OSS Android TV client for Jellyfin
 
 > "Never half-phin two jellies. Always wholphin one jelly."

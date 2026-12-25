@@ -148,7 +148,7 @@
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937405",
       "id": 373937405,
       "node_id": "RA_kwDOPzwRps4WSdT9",
-      "name": "Wholphin-debug-arm64-v8a.apk",
+      "name": "Freeatre-debug-arm64-v8a.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -178,13 +178,13 @@
       "download_count": 0,
       "created_at": "2026-03-14T20:54:23Z",
       "updated_at": "2026-03-14T20:54:26Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-debug-arm64-v8a.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-debug-arm64-v8a.apk"
     },
     {
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937408",
       "id": 373937408,
       "node_id": "RA_kwDOPzwRps4WSdUA",
-      "name": "Wholphin-debug-armeabi-v7a.apk",
+      "name": "Freeatre-debug-armeabi-v7a.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -214,13 +214,13 @@
       "download_count": 0,
       "created_at": "2026-03-14T20:54:24Z",
       "updated_at": "2026-03-14T20:54:26Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-debug-armeabi-v7a.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-debug-armeabi-v7a.apk"
     },
     {
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937422",
       "id": 373937422,
       "node_id": "RA_kwDOPzwRps4WSdUO",
-      "name": "Wholphin-debug.apk",
+      "name": "Freeatre-debug.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -250,7 +250,7 @@
       "download_count": 0,
       "created_at": "2026-03-14T20:54:26Z",
       "updated_at": "2026-03-14T20:54:29Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-debug.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-debug.apk"
     },
     {
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937424",
@@ -364,7 +364,7 @@
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937439",
       "id": 373937439,
       "node_id": "RA_kwDOPzwRps4WSdUf",
-      "name": "Wholphin-release-arm64-v8a.apk",
+      "name": "Freeatre-release-arm64-v8a.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -394,13 +394,13 @@
       "download_count": 1,
       "created_at": "2026-03-14T20:54:27Z",
       "updated_at": "2026-03-14T20:54:29Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-release-arm64-v8a.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-release-arm64-v8a.apk"
     },
     {
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937452",
       "id": 373937452,
       "node_id": "RA_kwDOPzwRps4WSdUs",
-      "name": "Wholphin-release-armeabi-v7a.apk",
+      "name": "Freeatre-release-armeabi-v7a.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -430,13 +430,13 @@
       "download_count": 0,
       "created_at": "2026-03-14T20:54:28Z",
       "updated_at": "2026-03-14T20:54:30Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-release-armeabi-v7a.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-release-armeabi-v7a.apk"
     },
     {
       "url": "https://api.github.com/repos/damontecres/Wholphin/releases/assets/373937453",
       "id": 373937453,
       "node_id": "RA_kwDOPzwRps4WSdUt",
-      "name": "Wholphin-release.apk",
+      "name": "Freeatre-release.apk",
       "label": "",
       "uploader": {
         "login": "github-actions[bot]",
@@ -466,7 +466,7 @@
       "download_count": 1,
       "created_at": "2026-03-14T20:54:28Z",
       "updated_at": "2026-03-14T20:54:31Z",
-      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-release.apk"
+      "browser_download_url": "https://github.com/damontecres/Wholphin/releases/download/develop/Freeatre-release.apk"
     }
   ],
   "tarball_url": "https://api.github.com/repos/damontecres/Wholphin/tarball/develop",

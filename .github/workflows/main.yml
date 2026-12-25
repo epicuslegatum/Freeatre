@@ -20,6 +20,7 @@ env:
 
 jobs:
   build:
+    if: github.repository == 'damontecres/Wholphin' # Freeatre builds with freeatre.yml
     runs-on: ubuntu-latest
     permissions:
       contents: write
