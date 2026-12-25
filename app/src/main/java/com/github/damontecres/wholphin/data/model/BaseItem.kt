@@ -274,6 +274,11 @@ data class BaseItem(
             }?.toIntOrNull()
 
     /**
+     * Where to go to play this item, which is the whole list if it's part of a watch order
+     */
+    fun playbackDestination(): Destination = (destinationOverride as? Destination.PlaybackList) ?: Destination.Playback(this)
+
+    /**
      * Convert this [BaseItem] into a [Destination] to navigate to its page in the app
      */
     fun destination(index: Int? = null): Destination {

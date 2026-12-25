@@ -923,6 +923,7 @@ fun CollectionFolderViewContent(
     positionCallback: ((columns: Int, position: Int) -> Unit)? = null,
     filterOptions: List<ItemFilterBy<*>> = DefaultFilterOptions,
     focusRequesterOnEmpty: FocusRequester? = null,
+    extraButtons: @Composable () -> Unit = {},
     gridCardContent: @Composable CollectionFolderViewScope.(
         GridItemDetails<BaseItem>,
     ) -> Unit = { (item, index, onClick, onLongClick, widthPx, mod) ->
@@ -1083,6 +1084,7 @@ fun CollectionFolderViewContent(
                         onShowFilterDropdown = { filterDropdownShowing = it },
                         filterButtonFocusRequester = filterButtonFocusRequester,
                         randomButtonFocusRequester = randomButtonFocusRequester,
+                        extraButtons = extraButtons,
                     )
 
                     when (val pager = state.items) {

@@ -45,6 +45,7 @@ class NextUpTest {
             mockDatePlayedService,
             mockDisplayPreferencesService,
             mockFavoriteWatchManager,
+            mockk(),
         )
 
     @Before

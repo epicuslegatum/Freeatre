@@ -41,6 +41,7 @@ import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.WatchOrderService
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.cards.FavoriteIndicator
 import com.github.damontecres.wholphin.ui.cards.WatchedIcon
@@ -51,9 +52,11 @@ import com.github.damontecres.wholphin.ui.components.CollectionFolderState
 import com.github.damontecres.wholphin.ui.components.CollectionFolderViewContent
 import com.github.damontecres.wholphin.ui.components.CollectionFolderViewModel
 import com.github.damontecres.wholphin.ui.components.CollectionFolderViewScope
+import com.github.damontecres.wholphin.ui.components.ConfirmDialog
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
+import com.github.damontecres.wholphin.ui.components.ExpandableFaButton
 import com.github.damontecres.wholphin.ui.components.GridClickActions
 import com.github.damontecres.wholphin.ui.components.ListItemWrapper
 import com.github.damontecres.wholphin.ui.components.MusicContextActions
@@ -74,6 +77,7 @@ import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.main.settings.MoveDirection
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.roundMinutes
 import com.github.damontecres.wholphin.ui.roundSeconds
 import com.github.damontecres.wholphin.ui.showToast
@@ -115,6 +119,7 @@ class PlaylistViewModel
         musicService: MusicService,
         mediaManagementService: MediaManagementService,
         private val serverRepository: ServerRepository,
+        private val watchOrderService: WatchOrderService,
         @Assisted itemId: UUID,
         @Assisted private val collectionState: StateFlow<CollectionFolderState>,
     ) : MusicViewModel(itemId, context, api, musicService, navigationManager, mediaManagementService) {
@@ -179,6 +184,10 @@ class PlaylistViewModel
 
                     _state.update { it.copy(canEdit = canEdit) }
                     determineMediaType()
+                    if (user != null) {
+                        val isWatchOrder = itemId in watchOrderService.getWatchOrders(user.id)
+                        _state.update { it.copy(isWatchOrder = isWatchOrder) }
+                    }
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error fetching playlist info for %s", itemId)
 //                    _state.update { it.copy(item = DataLoadingState.Error(ex)) }
@@ -262,6 +271,43 @@ class PlaylistViewModel
             }
         }
 
+        /**
+         * Choose whether the playlist shows as a single entry in Continue Watching
+         */
+        fun setWatchOrder(enabled: Boolean) {
+            viewModelScope.launchIO {
+                try {
+                    val userId = serverRepository.currentUser?.id ?: return@launchIO
+                    watchOrderService.setWatchOrder(userId, itemId, enabled)
+                    _state.update { it.copy(isWatchOrder = enabled) }
+                    showToast(
+                        context,
+                        context.getString(if (enabled) R.string.watch_order_added else R.string.watch_order_removed),
+                    )
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error changing watch order for %s", itemId)
+                    showToast(context, "Error: ${ex.localizedMessage}")
+                }
+            }
+        }
+
+        fun orderByAirDate(onComplete: () -> Unit) {
+            viewModelScope.launchIO {
+                try {
+                    val userId = serverRepository.currentUser?.id ?: return@launchIO
+                    watchOrderService.orderByAirDate(userId, itemId)
+                    onMain { onComplete() }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error reordering playlist %s", itemId)
+                    showToast(context, "Error: ${ex.localizedMessage}")
+                }
+            }
+        }
+
         fun onMoveItem(
             index: Int,
             itemId: UUID,
@@ -284,6 +330,7 @@ class PlaylistViewModel
 data class PlaylistDetailsState(
     val mediaType: MediaType = MediaType.UNKNOWN,
     val canEdit: Boolean = false,
+    val isWatchOrder: Boolean = false,
 )
 
 @Composable
@@ -320,6 +367,7 @@ fun PlaylistDetails(
 
     var showContextMenu by remember { mutableStateOf<ContextMenu?>(null) }
     var showConfirmTypeDialog by remember { mutableStateOf<Triple<Int, BaseItem, Boolean>?>(null) }
+    var showConfirmAirDate by remember { mutableStateOf(false) }
     val showPlaylistDialog = rememberAddToPlaylistDialog()
 
     fun play(
@@ -461,6 +509,22 @@ fun PlaylistDetails(
         provider = collectionViewModel,
         positionCallback = { _, position -> viewModel.position = position },
         modifier = modifier,
+        extraButtons = {
+            if (playlistState.mediaType != MediaType.AUDIO) {
+                ExpandableFaButton(
+                    title = if (playlistState.isWatchOrder) R.string.watch_order_stop else R.string.watch_order_use,
+                    iconStringRes = if (playlistState.isWatchOrder) R.string.fa_check else R.string.fa_list_ul,
+                    onClick = { viewModel.setWatchOrder(!playlistState.isWatchOrder) },
+                )
+                if (playlistState.canEdit) {
+                    ExpandableFaButton(
+                        title = R.string.order_by_air_date,
+                        iconStringRes = R.string.fa_clock,
+                        onClick = { showConfirmAirDate = true },
+                    )
+                }
+            }
+        },
         listItemContent = { (item, index, onClick, onLongClick, _, mod) ->
             PlaylistItem(
                 item = item,
@@ -498,6 +562,24 @@ fun PlaylistDetails(
             getMediaSource = null,
             contextMenu = contextMenu,
             preferredSubtitleLanguage = null,
+        )
+    }
+    if (showConfirmAirDate) {
+        ConfirmDialog(
+            title = stringResource(R.string.order_by_air_date),
+            body = stringResource(R.string.order_by_air_date_confirm),
+            onCancel = { showConfirmAirDate = false },
+            onConfirm = {
+                showConfirmAirDate = false
+                viewModel.orderByAirDate {
+                    // Show the new order, even if the list was being sorted by something else
+                    collectionViewModel.onSortChange(
+                        SortAndDirection(ItemSortBy.DEFAULT, SortOrder.ASCENDING),
+                        false,
+                        state.filter,
+                    )
+                }
+            },
         )
     }
     showConfirmTypeDialog?.let { (index, item, shuffle) ->

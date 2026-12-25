@@ -49,6 +49,7 @@ class LatestNextUpService
         private val datePlayedService: DatePlayedService,
         private val displayPreferencesService: DisplayPreferencesService,
         private val favoriteWatchManager: FavoriteWatchManager,
+        private val watchOrderService: WatchOrderService,
     ) {
         /**
          * Get resume (continue watching) items for a user
@@ -133,6 +134,7 @@ class LatestNextUpService
         /**
          * Get the single Continue Watching row: movies & episodes in progress plus, for every other
          * series being watched, the episode picked by [chooseNextEpisode]. Each series appears once.
+         * Watch orders have a single entry which replaces those of every series in them.
          */
         suspend fun getContinueWatching(
             userId: UUID,
@@ -142,17 +144,22 @@ class LatestNextUpService
             useSeriesForPrimary: Boolean = true,
         ): List<BaseItem> =
             withContext(WholphinDispatchers.IO) {
+                val watchOrders = watchOrderService.getEntries(userId, useSeriesForPrimary)
+                val watchOrderItems = watchOrders.flatMap { it.itemIds }.toSet()
+                val watchOrderSeries = watchOrders.flatMap { it.seriesIds }.toSet()
+                val watchOrderDates = watchOrders.associate { it.item.id to it.lastPlayed }
                 val resume =
                     getResume(userId, limit, true, useSeriesForPrimary)
+                        .filter { it.id !in watchOrderItems && it.data.seriesId !in watchOrderSeries }
                         .sortedByDescending { it.data.userData?.lastPlayedDate ?: LocalDateTime.MIN }
                         .distinctBy { it.data.seriesId ?: it.id }
                 val resumeSeries = resume.mapNotNull { it.data.seriesId }.toSet()
                 val serverNextUp =
                     getNextUp(userId, limit, enableRewatching, false, maxDays, useSeriesForPrimary)
-                        .filter { it.data.seriesId !in resumeSeries }
+                        .filter { it.data.seriesId !in resumeSeries && it.data.seriesId !in watchOrderSeries }
                 if (enableRewatching) {
                     // Rewatching has no "unplayed" episodes to choose from, so use the server's choice
-                    return@withContext buildCombined(resume, serverNextUp)
+                    return@withContext watchOrders.map { it.item } + buildCombined(resume, serverNextUp)
                 }
 
                 val removedSeries = getRemovedFromNextUp(userId)
@@ -160,7 +167,7 @@ class LatestNextUpService
                 val candidates =
                     (getRecentlyWatchedSeries(userId) + serverNextUp.mapNotNull { it.data.seriesId })
                         .distinct()
-                        .filter { it !in resumeSeries }
+                        .filter { it !in resumeSeries && it !in watchOrderSeries }
                         .take(MAX_SERIES)
                 val semaphore = Semaphore(5)
                 val chosen =
@@ -197,10 +204,14 @@ class LatestNextUpService
                             .map { BaseItem(it, useSeriesForPrimary) }
                     }
                 val now = LocalDateTime.now()
-                (resume + episodes)
+                (watchOrders.map { it.item } + resume + episodes)
+                    .distinctBy { it.id }
                     .sortedByDescending { item ->
                         val next = chosen[item.id]
-                        if (next == null) {
+                        val watchOrderDate = watchOrderDates[item.id]
+                        if (watchOrderDate != null) {
+                            watchOrderDate
+                        } else if (next == null) {
                             item.data.userData?.lastPlayedDate ?: LocalDateTime.MIN
                         } else {
                             // A newly aired episode moves its series back to the front

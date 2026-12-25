@@ -97,7 +97,7 @@ class PlayExternalViewModel
                         }
 
                         is Destination.PlaybackList -> {
-                            positionMs = 0
+                            positionMs = d.positionMs
                             d.itemId
                         }
 

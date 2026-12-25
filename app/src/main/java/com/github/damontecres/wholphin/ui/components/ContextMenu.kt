@@ -349,6 +349,8 @@ internal fun buildContextMenuItems(
     onClickPlayWith: () -> Unit,
 ): List<DialogItem> =
     buildList {
+        // Set if the item is the next one in a watch order, so that playing it carries on through the list
+        val watchOrder = item.destinationOverride as? Destination.PlaybackList
         // Songs should not show Go to
         if (contextMenu.showGoTo && item.type != BaseItemKind.AUDIO) {
             add(
@@ -357,7 +359,7 @@ internal fun buildContextMenuItems(
                     Icons.Default.ArrowForward,
                     dismissOnClick = true,
                 ) {
-                    actions.onClickGoTo(item)
+                    actions.onClickGoTo(if (watchOrder != null) item.copy(destinationOverride = null) else item)
                 },
             )
         }
@@ -370,7 +372,7 @@ internal fun buildContextMenuItems(
                         dismissOnClick = true,
                     ) {
                         actions.navigateTo(
-                            Destination.Playback(
+                            watchOrder ?: Destination.Playback(
                                 item.id,
                                 item.playbackPosition.inWholeMilliseconds,
                             ),
@@ -384,7 +386,7 @@ internal fun buildContextMenuItems(
                         dismissOnClick = true,
                     ) {
                         actions.navigateTo(
-                            Destination.Playback(
+                            watchOrder?.copy(positionMs = 0L) ?: Destination.Playback(
                                 item.id,
                                 0L,
                             ),
@@ -399,7 +401,7 @@ internal fun buildContextMenuItems(
                         dismissOnClick = true,
                     ) {
                         actions.navigateTo(
-                            Destination.Playback(
+                            watchOrder?.copy(positionMs = 0L) ?: Destination.Playback(
                                 item.id,
                                 0L,
                             ),

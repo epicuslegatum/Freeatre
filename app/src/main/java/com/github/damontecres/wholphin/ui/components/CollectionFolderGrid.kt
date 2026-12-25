@@ -294,6 +294,7 @@ fun CollectionFolderHeader(
     onShowFilterDropdown: ((Boolean) -> Unit)? = null,
     filterButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     randomButtonFocusRequester: FocusRequester = remember { FocusRequester() },
+    extraButtons: @Composable () -> Unit = {},
 ) {
     AnimatedVisibility(
         showHeader,
@@ -368,6 +369,7 @@ fun CollectionFolderHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier,
                 ) {
+                    extraButtons()
                     ExpandableFaButton(
                         title = R.string.sort_by_random,
                         iconStringRes = R.string.fa_dice,

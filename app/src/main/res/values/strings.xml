@@ -858,6 +858,12 @@
     <string name="display_toggles_title">Ratings display</string>
     <string name="display_toggles_summary">Customize which to display</string>
     <string name="profile_protection">Profile protection</string>
+    <string name="watch_order_use">Use as watch order</string>
+    <string name="watch_order_stop">Stop using as watch order</string>
+    <string name="watch_order_added">Added to Continue Watching</string>
+    <string name="watch_order_removed">Removed from Continue Watching</string>
+    <string name="order_by_air_date">Order by air date</string>
+    <string name="order_by_air_date_confirm">This replaces the current order of the playlist.</string>
     <string name="repeat_section">Repeat section</string>
     <string name="repeat_section_start">Start</string>
     <string name="repeat_section_end">End</string>

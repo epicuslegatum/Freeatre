@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
@@ -148,7 +149,7 @@ fun BannerCard(
                             .padding(4.dp),
                 ) {
                     if (played && (playPercent <= 0 || playPercent >= 100) && prefs.watchedIndicator.contains(cardImageType)) {
-                        WatchedIcon(Modifier.size(18.dp))
+                        WatchedIcon(Modifier.size(14.dp))
                     }
                     val text =
                         if (item?.type == BaseItemKind.EPISODE) {
@@ -191,8 +192,10 @@ fun BannerCard(
                             Text(
                                 text = text,
                                 style = MaterialTheme.typography.labelSmall,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
                             )
                         }
                     }

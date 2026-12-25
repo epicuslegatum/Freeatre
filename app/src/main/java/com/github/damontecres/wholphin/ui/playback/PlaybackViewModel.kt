@@ -321,7 +321,7 @@ class PlaybackViewModel
                     }
 
                     is Destination.PlaybackList -> {
-                        positionMs = 0
+                        positionMs = d.positionMs
                         forceTranscoding = false
                         d.itemId
                     }

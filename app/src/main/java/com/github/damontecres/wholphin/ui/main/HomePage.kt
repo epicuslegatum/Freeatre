@@ -39,10 +39,12 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.tv.material3.MaterialTheme
@@ -135,7 +137,7 @@ fun HomePage(
                         if (currentHomePrefs.clickToPlay &&
                             homeRows.getOrNull(clickedPosition.row)?.isContinueWatchingNextUp == true
                         ) {
-                            viewModel.navigateTo(Destination.Playback(item))
+                            viewModel.navigateTo(item.playbackDestination())
                         } else {
                             viewModel.navigateTo(item.destination())
                         }
@@ -164,7 +166,8 @@ fun HomePage(
                                         preferences.appPreferences,
                                     ),
                                 canRemoveContinueWatching = canRemoveContinueWatching,
-                                canRemoveNextUp = canRemoveNextUp,
+                                // Watch orders are turned off from their playlist instead
+                                canRemoveNextUp = canRemoveNextUp && item.destinationOverride !is Destination.PlaybackList,
                                 actions =
                                     ContextMenuActions(
                                         navigateTo = viewModel::navigateTo,
@@ -194,7 +197,7 @@ fun HomePage(
             val onClickPlay =
                 remember {
                     { _: RowColumn, item: BaseItem ->
-                        viewModel.navigateTo(Destination.Playback(item))
+                        viewModel.navigateTo(item.playbackDestination())
                     }
                 }
             val onClickViewMore =
@@ -241,6 +244,9 @@ fun HomePage(
         }
     }
 }
+
+private val homeRowTitleStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.titleLarge.copy(fontSize = 15.sp, lineHeight = 20.sp)
 
 val HomeRowLoadingState?.isContinueWatchingNextUp: Boolean
     get() =
@@ -365,6 +371,7 @@ fun HomePageContent(
                                 is HomeRowLoadingState.Pending,
                                 -> {
                                     FocusableItemRow(
+                                        titleStyle = homeRowTitleStyle,
                                         title = r.title.getString(),
                                         subtitle = stringResource(R.string.loading),
                                         modifier = rowModifier,
@@ -373,6 +380,7 @@ fun HomePageContent(
 
                                 is HomeRowLoadingState.Error -> {
                                     FocusableItemRow(
+                                        titleStyle = homeRowTitleStyle,
                                         title = r.title.getString(),
                                         subtitle = r.localizedMessage,
                                         isError = true,
@@ -385,6 +393,7 @@ fun HomePageContent(
                                         val viewOptions = row.viewOptions
                                         ItemRow(
                                             title = row.title.getString(),
+                                            titleStyle = homeRowTitleStyle,
                                             items = row.items,
                                             onClickItem =
                                                 remember(rowIndex, onClickItem) {
@@ -485,6 +494,7 @@ fun HomePageContent(
                                         )
                                     } else if (showEmptyRows) {
                                         FocusableItemRow(
+                                            titleStyle = homeRowTitleStyle,
                                             title = r.title.getString(),
                                             subtitle = stringResource(R.string.no_results),
                                             modifier = rowModifier,

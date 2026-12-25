@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -29,11 +30,12 @@ fun FocusableItemRow(
     subtitle: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
 ) = FocusableItemRow(
     titleContent = {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = titleStyle,
             color = MaterialTheme.colorScheme.onBackground,
         )
     },
