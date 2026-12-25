@@ -1109,6 +1109,10 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED && state.value.repeatSection != null) {
+                // Seeked past the section to the end of the video, so the repeat job will go back
+                return
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {
@@ -1164,7 +1168,41 @@ class PlaybackViewModel
             segmentJob?.cancel()
             autoSkippedSegments.clear()
             outroShownSegments.clear()
-            _state.update { it.copy(currentSegment = null) }
+            repeatJob?.cancel()
+            _state.update { it.copy(currentSegment = null, repeatSection = null) }
+        }
+
+        private var repeatJob: Job? = null
+
+        /**
+         * Play the section over and over until [stopRepeatSection] or a different item starts
+         */
+        fun startRepeatSection(section: RepeatSection) {
+            repeatJob?.cancel()
+            _state.update { it.copy(repeatSection = section, currentSegment = null, nextUp = null) }
+            repeatJob =
+                viewModelScope.launch(WholphinDispatchers.Main) {
+                    player.seekTo(section.startMs)
+                    player.play()
+                    while (isActive) {
+                        delay(100L)
+                        // Ignored while paused, so that the section can be changed
+                        if (player.playWhenReady && player.currentPosition >= section.endMs) {
+                            player.seekTo(section.startMs)
+                            // Allow time for the new position to be reported
+                            delay(400L)
+                        }
+                    }
+                }
+        }
+
+        /**
+         * Stop repeating and carry on playing from the current position
+         */
+        fun stopRepeatSection() {
+            repeatJob?.cancel()
+            _state.update { it.copy(repeatSection = null) }
+            player.play()
         }
 
         /**
@@ -1179,6 +1217,10 @@ class PlaybackViewModel
                     if (segments.items.isNotEmpty()) {
                         while (isActive) {
                             delay(500L)
+                            if (state.value.repeatSection != null) {
+                                // Don't skip, or offer the next episode, while repeating
+                                continue
+                            }
                             val currentTicks =
                                 onMain { player.currentPosition.milliseconds.inWholeTicks }
                             val currentSegment =

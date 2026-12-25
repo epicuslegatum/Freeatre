@@ -627,6 +627,25 @@ fun PlaybackPageContent(
             }
         }
 
+        // Continue button while repeating a section
+        AnimatedVisibility(
+            state.repeatSection != null && playbackDialog == null &&
+                !controllerViewState.controlsVisible && skipIndicatorDuration == 0L,
+            modifier =
+                Modifier
+                    .padding(40.dp)
+                    .align(Alignment.BottomEnd),
+        ) {
+            RepeatContinueButton(
+                onClick = {
+                    viewModel.reportInteraction()
+                    viewModel.stopRepeatSection()
+                    focusRequester.tryRequestFocus()
+                },
+                onDirection = { controllerViewState.showControls() },
+            )
+        }
+
         // Next up episode
         BackHandler(state.nextUp != null) {
             if (player.isPlaying) {
@@ -738,7 +757,29 @@ fun PlaybackPageContent(
         }
     }
 
-    playbackDialog?.let { type ->
+    if (playbackDialog == PlaybackDialogType.REPEAT_SECTION) {
+        if (player.duration >= RepeatSection.MIN_DURATION_MS) {
+            RepeatSectionDialog(
+                player = player,
+                current = state.repeatSection,
+                onStart = {
+                    controllerViewState.hideControls()
+                    viewModel.startRepeatSection(it)
+                },
+                onContinue = {
+                    controllerViewState.hideControls()
+                    viewModel.stopRepeatSection()
+                    focusRequester.tryRequestFocus()
+                },
+                onDismissRequest = { playbackDialog = null },
+            )
+        } else {
+            // Not possible for live TV or very short videos
+            LaunchedEffect(Unit) { playbackDialog = null }
+        }
+    }
+
+    playbackDialog?.takeIf { it != PlaybackDialogType.REPEAT_SECTION }?.let { type ->
         PlaybackDialog(
             type = type,
             settings =

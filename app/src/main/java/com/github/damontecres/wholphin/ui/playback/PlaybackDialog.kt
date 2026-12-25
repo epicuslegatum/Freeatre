@@ -63,6 +63,7 @@ enum class PlaybackDialogType {
     VIDEO_SCALE,
     SUBTITLE_DELAY,
     BITRATE,
+    REPEAT_SECTION,
 }
 
 data class PlaybackSettings(
@@ -106,6 +107,10 @@ fun PlaybackDialog(
     when (type) {
         PlaybackDialogType.DEBUG -> {
             throw IllegalStateException("Should not open a dialog with " + PlaybackDialogType.DEBUG)
+        }
+
+        PlaybackDialogType.REPEAT_SECTION -> {
+            throw IllegalStateException("Use RepeatSectionDialog instead")
         }
 
         PlaybackDialogType.CAPTIONS -> {

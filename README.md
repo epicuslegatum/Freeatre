@@ -7,6 +7,7 @@ What's different so far:
 - Its own name and app ID, so it installs alongside Wholphin
 - Continue Watching shows each series once: the episode in progress, or else the earliest unplayed episode of the most recently watched season
 - A quieter home page: smaller cards, `S01E02` tags, and only the logo and episode name above the rows
+- Repeat Section: loop part of a video from the player controls until you press Continue
 - Theme music plays when resting on an item on the home page
 
 Builds are published to [latest-build](https://github.com/epicuslegatum/Freeatre/releases/tag/latest-build).

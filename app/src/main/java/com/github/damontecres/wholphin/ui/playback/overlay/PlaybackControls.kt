@@ -369,6 +369,17 @@ fun RightPlaybackButtons(
         modifier = modifier.focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(buttonSpacing),
     ) {
+        // Repeat section
+        PlaybackFaButton(
+            enabled = true,
+            iconRes = R.string.fa_repeat,
+            onClick = {
+                onControllerInteraction.invoke()
+                onClickPlaybackDialogType.invoke(PlaybackDialogType.REPEAT_SECTION)
+            },
+            onControllerInteraction = onControllerInteraction,
+            modifier = Modifier,
+        )
         // Captions
         PlaybackButton(
             enabled = true,

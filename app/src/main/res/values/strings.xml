@@ -858,6 +858,9 @@
     <string name="display_toggles_title">Ratings display</string>
     <string name="display_toggles_summary">Customize which to display</string>
     <string name="profile_protection">Profile protection</string>
+    <string name="repeat_section">Repeat section</string>
+    <string name="repeat_section_start">Start</string>
+    <string name="repeat_section_end">End</string>
     <string name="home_show_details">Description and details on the home page</string>
     <string name="home_theme_music">Theme music on the home page</string>
     <string name="continue_watching_click_behavior">Continue watching/Next up click behavior</string>
