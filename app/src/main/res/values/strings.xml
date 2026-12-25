@@ -608,8 +608,8 @@
     <string name="content_scale_fill">Fill</string>
     <string name="content_scale_fill_width">Fill width</string>
     <string name="content_scale_fill_height">Fill height</string>
-    <string name="display_preset_default">Wholphin Default</string>
-    <string name="display_preset_compact">Wholphin Compact</string>
+    <string name="display_preset_default">Freeatre Default</string>
+    <string name="display_preset_compact">Freeatre Compact</string>
     <string name="display_preset_series_thumb">Series Thumb images</string>
     <string name="display_preset_episode_thumbnails">Episode Thumbnail images</string>
 
@@ -858,6 +858,8 @@
     <string name="display_toggles_title">Ratings display</string>
     <string name="display_toggles_summary">Customize which to display</string>
     <string name="profile_protection">Profile protection</string>
+    <string name="home_show_details">Description and details on the home page</string>
+    <string name="home_theme_music">Theme music on the home page</string>
     <string name="continue_watching_click_behavior">Continue watching/Next up click behavior</string>
     <string name="continue_watching_click_summary_on">Play on click</string>
     <string name="continue_watching_click_summary_off">Show details on click</string>

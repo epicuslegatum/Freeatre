@@ -21,4 +21,12 @@ object HeaderUtils {
         Modifier
             .padding(padding)
             .height(height)
+
+    /**
+     * For a header with only a title/logo and episode name
+     */
+    val compactModifier =
+        Modifier
+            .padding(top = 40.dp, bottom = 16.dp, start = startPadding)
+            .height(96.dp)
 }

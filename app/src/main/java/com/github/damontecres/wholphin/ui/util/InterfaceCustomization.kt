@@ -17,7 +17,7 @@ data class InterfaceCustomization(
     val versionsIndicator: Boolean = true,
     val unwatchedCount: Boolean = true,
     val episodeNum: Boolean = true,
-    val seasonNum: Boolean = false,
+    val seasonNum: Boolean = true,
 ) {
     companion object {
         fun from(prefs: AppPreferences): InterfaceCustomization =

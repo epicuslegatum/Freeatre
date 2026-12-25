@@ -676,7 +676,7 @@ fun viewOptionsForCollectionType(collectionType: CollectionType?): HomeRowViewOp
         CollectionType.MUSIC,
         -> {
             HomeRowViewOptions(
-                heightDp = Cards.HEIGHT_EPISODE,
+                heightDp = Cards.HEIGHT_HOME_WIDE_DP,
                 aspectRatio = AspectRatio.SQUARE,
             )
         }
@@ -687,7 +687,7 @@ fun viewOptionsForCollectionType(collectionType: CollectionType?): HomeRowViewOp
         CollectionType.TRAILERS,
         -> {
             HomeRowViewOptions(
-                heightDp = Cards.HEIGHT_EPISODE,
+                heightDp = Cards.HEIGHT_HOME_WIDE_DP,
                 aspectRatio = AspectRatio.WIDE,
             )
         }

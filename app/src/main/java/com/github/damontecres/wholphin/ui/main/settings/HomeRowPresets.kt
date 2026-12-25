@@ -133,8 +133,8 @@ data class HomeRowPresets(
         }
 
         val WholphinCompact by lazy {
-            val height = 148
-            val epHeight = 100
+            val height = 108
+            val epHeight = 76
             HomeRowPresets(
                 continueWatching =
                     HomeRowViewOptions(

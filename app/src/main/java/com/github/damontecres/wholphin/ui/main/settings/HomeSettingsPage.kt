@@ -361,6 +361,7 @@ fun HomeSettingsPage(
             listState = listState,
             takeFocus = false,
             showEmptyRows = true,
+            showDetails = preferences.appPreferences.homePagePreferences.showDetails,
             showLogo = preferences.appPreferences.interfacePreferences.showLogos,
             showViewMore = false,
             modifier =

@@ -348,7 +348,7 @@ internal object Options {
     val ViewOptionsCardHeight =
         AppSliderPreference<HomeRowViewOptions>(
             title = R.string.height,
-            defaultValue = Cards.HEIGHT_2X3_DP.toLong(),
+            defaultValue = Cards.HEIGHT_HOME_DP.toLong(),
             min = 64L,
             max = Cards.HEIGHT_2X3_DP + 64L,
             interval = 4,

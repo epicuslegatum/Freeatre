@@ -109,7 +109,7 @@ object CardPreferences {
     val ShowSeasonNumber =
         AppSwitchPreference<CardInterfacePreferences>(
             title = R.string.season_number_text,
-            defaultValue = false,
+            defaultValue = true,
             getter = { it.episodeSeasonNumber },
             setter = { prefs, value ->
                 prefs.update { episodeSeasonNumber = value }

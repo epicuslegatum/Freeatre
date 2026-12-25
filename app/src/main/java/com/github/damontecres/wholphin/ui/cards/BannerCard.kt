@@ -38,7 +38,7 @@ import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.enableMarquee
-import com.github.damontecres.wholphin.ui.joinNotBlank
+import com.github.damontecres.wholphin.ui.seasonEpisodePadded
 import com.github.damontecres.wholphin.ui.util.LocalInterfaceCustomization
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
@@ -148,15 +148,30 @@ fun BannerCard(
                             .padding(4.dp),
                 ) {
                     if (played && (playPercent <= 0 || playPercent >= 100) && prefs.watchedIndicator.contains(cardImageType)) {
-                        WatchedIcon(Modifier.size(24.dp))
+                        WatchedIcon(Modifier.size(18.dp))
                     }
                     val text =
                         if (item?.type == BaseItemKind.EPISODE) {
                             when {
-                                prefs.seasonNum && prefs.episodeNum -> listOf(cornerTextAlt, cornerText).joinNotBlank(" ")
-                                prefs.seasonNum -> cornerTextAlt
-                                prefs.episodeNum -> cornerText
-                                else -> null
+                                prefs.seasonNum && prefs.episodeNum -> {
+                                    if (cornerText != null && cornerTextAlt != null) {
+                                        item.data.seasonEpisodePadded
+                                    } else {
+                                        cornerText ?: cornerTextAlt
+                                    }
+                                }
+
+                                prefs.seasonNum -> {
+                                    cornerTextAlt
+                                }
+
+                                prefs.episodeNum -> {
+                                    cornerText
+                                }
+
+                                else -> {
+                                    null
+                                }
                             }
                         } else if (prefs.unwatchedCount) {
                             // TODO this is based on episodeUnplayedCornerText
@@ -175,9 +190,9 @@ fun BannerCard(
                         ) {
                             Text(
                                 text = text,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(4.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
                     }

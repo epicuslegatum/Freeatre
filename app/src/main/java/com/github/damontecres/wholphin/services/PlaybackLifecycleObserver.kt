@@ -35,10 +35,10 @@ class PlaybackLifecycleObserver
                 wasPlaying = it.isPlaying
                 it.pause()
             }
-            themeSongPlayer.stop()
+            themeSongPlayer.stop(owner = null)
         }
 
         override fun onStop(owner: LifecycleOwner) {
-            themeSongPlayer.stop()
+            themeSongPlayer.stop(owner = null)
         }
     }

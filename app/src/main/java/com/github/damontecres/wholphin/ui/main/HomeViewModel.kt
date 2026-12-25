@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DatePlayedService
@@ -19,7 +20,10 @@ import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.NowPlayingStatus
 import com.github.damontecres.wholphin.services.ServerReportService
+import com.github.damontecres.wholphin.services.ThemeSongOwner
+import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.collectLatestIn
@@ -28,6 +32,7 @@ import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.detail.music.playMusic
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.util.EmptyStringProvider
 import com.github.damontecres.wholphin.util.ExceptionHandler
@@ -41,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -76,11 +82,15 @@ class HomeViewModel
         private val userPreferencesService: UserPreferencesService,
         private val mediaManagementService: MediaManagementService,
         private val latestNextUpService: LatestNextUpService,
+        private val themeSongPlayer: ThemeSongPlayer,
     ) : ViewModel() {
         private val _state = MutableStateFlow(HomeState.EMPTY)
         val state: StateFlow<HomeState> = _state
 
         private var dataLoadingJob: Job? = null
+
+        private var themeSongJob: Job? = null
+        private var themeSongId: UUID? = null
 
         init {
             datePlayedService.invalidateAll()
@@ -314,10 +324,57 @@ class HomeViewModel
             }
         }
 
-        fun updateBackdrop(item: BaseItem) {
+        fun onFocusItem(item: BaseItem) {
             viewModelScope.launchIO {
                 backdropService.submit(item)
             }
+            playThemeSong(item)
+        }
+
+        /**
+         * Play the item's theme song once it has been focused for a moment
+         */
+        private fun playThemeSong(item: BaseItem) {
+            val newId =
+                when (item.type) {
+                    BaseItemKind.EPISODE,
+                    BaseItemKind.SEASON,
+                    -> item.data.seriesId
+
+                    BaseItemKind.SERIES,
+                    BaseItemKind.MOVIE,
+                    BaseItemKind.BOX_SET,
+                    -> item.id
+
+                    else -> null
+                }
+            if (newId == themeSongId) return
+            stopThemeSong()
+            themeSongId = newId
+            if (newId == null) return
+            themeSongJob =
+                viewModelScope.launchDefault {
+                    delay(THEME_SONG_DELAY_MS)
+                    val enabled =
+                        AppPreference.HomeThemeMusic.getter(userPreferencesService.getCurrent().appPreferences)
+                    if (enabled && musicService.state.value.status != NowPlayingStatus.PLAYING) {
+                        themeSongPlayer.playThemeFor(newId, ThemeSongOwner.HOME)
+                    }
+                }
+        }
+
+        fun stopThemeSong() {
+            themeSongJob?.cancel()
+            themeSongId = null
+            themeSongPlayer.stop(ThemeSongOwner.HOME, fadeOut = true)
+        }
+
+        fun navigateTo(destination: Destination) {
+            if (destination is Destination.Playback || destination is Destination.PlaybackList) {
+                // Don't let the theme song overlap with the video
+                stopThemeSong()
+            }
+            navigationManager.navigateTo(destination)
         }
 
         fun deleteItem(
@@ -363,7 +420,14 @@ class HomeViewModel
             }
         }
 
-        fun playMusic(item: BaseItem) = playMusic(api, musicService, item)
+        fun playMusic(item: BaseItem) {
+            stopThemeSong()
+            playMusic(api, musicService, item)
+        }
+
+        companion object {
+            private const val THEME_SONG_DELAY_MS = 1_000L
+        }
     }
 
 data class HomeState(

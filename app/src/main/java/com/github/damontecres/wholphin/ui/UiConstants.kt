@@ -94,6 +94,12 @@ object Cards {
     const val HEIGHT_2X3_DP = 172
     val height2x3 = HEIGHT_2X3_DP.dp
     const val HEIGHT_EPISODE = 128
+
+    /** Default height of poster cards in home rows */
+    const val HEIGHT_HOME_DP = 128
+
+    /** Default height of wide & square cards in home rows */
+    const val HEIGHT_HOME_WIDE_DP = 96
     const val HEIGHT_LIVE_TV = 96
     val heightEpisode = HEIGHT_EPISODE.dp
     val playedPercentHeight = 6.dp

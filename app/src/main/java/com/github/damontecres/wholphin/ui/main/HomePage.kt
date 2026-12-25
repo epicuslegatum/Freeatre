@@ -102,7 +102,7 @@ fun HomePage(
     val context = LocalContext.current
     LifecycleStartEffect(Unit) {
         viewModel.init()
-        onStopOrDispose { }
+        onStopOrDispose { viewModel.stopThemeSong() }
     }
     val state by viewModel.state.collectAsState()
     val loading = state.loadingState
@@ -135,9 +135,9 @@ fun HomePage(
                         if (currentHomePrefs.clickToPlay &&
                             homeRows.getOrNull(clickedPosition.row)?.isContinueWatchingNextUp == true
                         ) {
-                            viewModel.navigationManager.navigateTo(Destination.Playback(item))
+                            viewModel.navigateTo(Destination.Playback(item))
                         } else {
-                            viewModel.navigationManager.navigateTo(item.destination())
+                            viewModel.navigateTo(item.destination())
                         }
                     }
                 }
@@ -167,7 +167,7 @@ fun HomePage(
                                 canRemoveNextUp = canRemoveNextUp,
                                 actions =
                                     ContextMenuActions(
-                                        navigateTo = viewModel.navigationManager::navigateTo,
+                                        navigateTo = viewModel::navigateTo,
                                         onClickWatch = viewModel::setWatched,
                                         onClickFavorite = viewModel::setFavorite,
                                         onClickAddPlaylist = showPlaylistDialog::showFor,
@@ -194,13 +194,13 @@ fun HomePage(
             val onClickPlay =
                 remember {
                     { _: RowColumn, item: BaseItem ->
-                        viewModel.navigationManager.navigateTo(Destination.Playback(item))
+                        viewModel.navigateTo(Destination.Playback(item))
                     }
                 }
             val onClickViewMore =
                 remember {
                     { _: RowColumn, row: HomeRowLoadingState.Success ->
-                        viewModel.navigationManager.navigateTo(
+                        viewModel.navigateTo(
                             Destination.MoreHomeRow(row.title, row.rowType!!, row.items.size),
                         )
                     }
@@ -215,7 +215,8 @@ fun HomePage(
                 onClickPlay = onClickPlay,
                 loadingState = refreshing,
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
-                onUpdateBackdrop = viewModel::updateBackdrop,
+                onUpdateBackdrop = viewModel::onFocusItem,
+                showDetails = preferences.appPreferences.homePagePreferences.showDetails,
                 showLogo = preferences.appPreferences.interfacePreferences.showLogos,
                 showViewMore = true,
                 onClickViewMore = onClickViewMore,
@@ -267,11 +268,13 @@ fun HomePageContent(
     listState: LazyListState = rememberLazyListState(),
     takeFocus: Boolean = true,
     showEmptyRows: Boolean = false,
+    showDetails: Boolean = true,
     headerComposable: @Composable (focusedItem: BaseItem?) -> Unit = { focusedItem ->
         HomePageHeader(
             item = focusedItem,
             showLogo = showLogo,
-            modifier = HeaderUtils.modifier,
+            showDetails = showDetails,
+            modifier = if (showDetails) HeaderUtils.modifier else HeaderUtils.compactModifier,
         )
     },
     onClickViewMore: (RowColumn, HomeRowLoadingState.Success) -> Unit = { _, _ -> },
@@ -519,6 +522,7 @@ fun HomePageHeader(
     item: BaseItem?,
     showLogo: Boolean,
     modifier: Modifier = Modifier,
+    showDetails: Boolean = true,
 ) {
     val isEpisode = item?.type == BaseItemKind.EPISODE
     val title =
@@ -552,6 +556,7 @@ fun HomePageHeader(
         showLogo = showLogo,
         logoImageUrl = rememberLogoUrl(item),
         modifier = modifier,
+        showDetails = showDetails,
     )
 }
 
@@ -567,6 +572,7 @@ fun HomePageHeader(
     showLogo: Boolean,
     logoImageUrl: String?,
     modifier: Modifier = Modifier,
+    showDetails: Boolean = true,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -587,23 +593,25 @@ fun HomePageHeader(
             if (subtitle != null) {
                 EpisodeName(subtitle)
             }
-            QuickDetails(quickDetails, timeRemaining, endsAt = endsAt)
-            val overviewModifier =
-                Modifier
-                    .padding(0.dp)
-                    .height(48.dp + if (!overviewTwoLines) 12.dp else 0.dp)
-                    .width(400.dp)
-            if (overview.isNotNullOrBlank()) {
-                Text(
-                    text = overview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (overviewTwoLines) 2 else 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = overviewModifier,
-                )
-            } else {
-                Spacer(overviewModifier)
+            if (showDetails) {
+                QuickDetails(quickDetails, timeRemaining, endsAt = endsAt)
+                val overviewModifier =
+                    Modifier
+                        .padding(0.dp)
+                        .height(48.dp + if (!overviewTwoLines) 12.dp else 0.dp)
+                        .width(400.dp)
+                if (overview.isNotNullOrBlank()) {
+                    Text(
+                        text = overview,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (overviewTwoLines) 2 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = overviewModifier,
+                    )
+                } else {
+                    Spacer(overviewModifier)
+                }
             }
         }
     }

@@ -231,6 +231,30 @@ sealed interface AppPreference<Pref, T> {
                 valueToIndex = { if (it) 1 else 0 },
             )
 
+        val HomeShowDetails =
+            AppSwitchPreference<AppPreferences>(
+                title = R.string.home_show_details,
+                defaultValue = false,
+                getter = { it.homePagePreferences.showDetails },
+                setter = { prefs, value ->
+                    prefs.updateHomePagePreferences { showDetails = value }
+                },
+                summaryOn = R.string.show,
+                summaryOff = R.string.hide,
+            )
+
+        val HomeThemeMusic =
+            AppSwitchPreference<AppPreferences>(
+                title = R.string.home_theme_music,
+                defaultValue = true,
+                getter = { !it.homePagePreferences.disableThemeMusic },
+                setter = { prefs, value ->
+                    prefs.updateHomePagePreferences { disableThemeMusic = !value }
+                },
+                summaryOn = R.string.enabled,
+                summaryOff = R.string.disabled,
+            )
+
         val PlayThemeMusic =
             AppChoicePreference<AppPreferences, ThemeSongVolume>(
                 title = R.string.play_theme_music,

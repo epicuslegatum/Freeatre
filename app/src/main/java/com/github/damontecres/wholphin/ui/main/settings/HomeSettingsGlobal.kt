@@ -98,6 +98,30 @@ fun HomeSettingsGlobal(
                     modifier = Modifier,
                 )
             }
+            item {
+                ComposablePreference(
+                    preference = AppPreference.HomeShowDetails,
+                    value = AppPreference.HomeShowDetails.getter.invoke(preferences),
+                    onValueChange = {
+                        val newPrefs = AppPreference.HomeShowDetails.setter.invoke(preferences, it)
+                        onPreferenceChange.invoke(newPrefs)
+                    },
+                    onNavigate = {},
+                    modifier = Modifier,
+                )
+            }
+            item {
+                ComposablePreference(
+                    preference = AppPreference.HomeThemeMusic,
+                    value = AppPreference.HomeThemeMusic.getter.invoke(preferences),
+                    onValueChange = {
+                        val newPrefs = AppPreference.HomeThemeMusic.setter.invoke(preferences, it)
+                        onPreferenceChange.invoke(newPrefs)
+                    },
+                    onNavigate = {},
+                    modifier = Modifier,
+                )
+            }
             item { HorizontalDivider() }
             item {
                 HomeSettingsListItem(
