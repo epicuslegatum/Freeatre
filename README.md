@@ -9,6 +9,7 @@ What's different so far:
 - A quieter home page: smaller cards, `S01E02` tags, and only the logo and episode name above the rows
 - Watch orders: a playlist mixing several shows can be ordered by air date and shown as one Continue Watching entry
 - Faded cards for what Sonarr and Radarr are still looking for, with release dates, using the companion
+- One page for a whole show: seasons that grow into posters while choosing one, and every episode in a grid
 - Repeat Section: loop part of a video from the player controls until you press Continue
 - Theme music plays when resting on an item on the home page
 

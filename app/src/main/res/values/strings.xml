@@ -858,6 +858,11 @@
     <string name="display_toggles_title">Ratings display</string>
     <string name="display_toggles_summary">Customize which to display</string>
     <string name="profile_protection">Profile protection</string>
+    <string name="cast">Cast</string>
+    <string name="season_watched">%1$s, %2$d watched</string>
+    <string name="season_all_watched">%1$s, all watched</string>
+    <string name="season_none_watched">%1$s, none watched</string>
+    <string name="season_no_episodes">No episodes</string>
     <string name="coming_soon">Coming soon</string>
     <string name="wanted_downloading">Downloading</string>
     <string name="wanted_missing">Missing</string>
@@ -1004,6 +1009,10 @@
         <item>@string/resolution_480</item>
         <item>@string/resolution_360</item>
     </string-array>
+    <plurals name="season_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
     <plurals name="episodes_count">
         <item quantity="zero">%1$d Episodes</item>
         <item quantity="one">%1$d Episode</item>

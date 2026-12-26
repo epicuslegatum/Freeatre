@@ -38,8 +38,7 @@ import com.github.damontecres.wholphin.ui.detail.music.AlbumDetailsPage
 import com.github.damontecres.wholphin.ui.detail.music.ArtistDetailsPage
 import com.github.damontecres.wholphin.ui.detail.music.NowPlayingPage
 import com.github.damontecres.wholphin.ui.detail.music.SongDetailsPage
-import com.github.damontecres.wholphin.ui.detail.series.SeriesDetails
-import com.github.damontecres.wholphin.ui.detail.series.SeriesOverview
+import com.github.damontecres.wholphin.ui.detail.series.SeriesPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
 import com.github.damontecres.wholphin.ui.main.HomePage
@@ -151,9 +150,9 @@ fun DestinationContent(
         }
 
         is Destination.SeriesOverview -> {
-            SeriesOverview(
+            SeriesPage(
                 preferences = preferences,
-                destination = destination,
+                seriesId = destination.itemId,
                 initialSeasonEpisode = destination.seasonEpisode,
                 modifier = modifier,
             )
@@ -162,10 +161,11 @@ fun DestinationContent(
         is Destination.MediaItem -> {
             when (destination.type) {
                 BaseItemKind.SERIES -> {
-                    SeriesDetails(
-                        preferences,
-                        destination,
-                        modifier,
+                    SeriesPage(
+                        preferences = preferences,
+                        seriesId = destination.itemId,
+                        initialSeasonEpisode = null,
+                        modifier = modifier,
                     )
                 }
 

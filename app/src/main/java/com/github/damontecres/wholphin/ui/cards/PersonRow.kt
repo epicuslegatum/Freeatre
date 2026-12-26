@@ -19,6 +19,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -35,6 +37,8 @@ fun PersonRow(
     modifier: Modifier = Modifier,
     @StringRes title: Int = R.string.people_title,
     onLongClick: ((Int, Person) -> Unit)? = null,
+    cardWidth: Dp = personRowCardWidth,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
 ) {
     val firstFocus = remember { FocusRequester() }
     var position by rememberInt()
@@ -44,7 +48,7 @@ fun PersonRow(
     ) {
         Text(
             text = stringResource(title),
-            style = MaterialTheme.typography.titleLarge,
+            style = titleStyle,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(start = 8.dp),
         )
@@ -70,7 +74,7 @@ fun PersonRow(
                     },
                     modifier =
                         Modifier
-                            .width(personRowCardWidth)
+                            .width(cardWidth)
                             .ifElse(index == position, Modifier.focusRequester(firstFocus))
                             .animateItem(),
                 )

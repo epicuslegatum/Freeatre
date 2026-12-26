@@ -3,7 +3,9 @@ package com.github.damontecres.wholphin.ui.cards
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.tv.material3.MaterialTheme
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ExtrasItem
 import com.github.damontecres.wholphin.ui.AspectRatios
@@ -15,10 +17,13 @@ fun ExtrasRow(
     onClickItem: (Int, ExtrasItem) -> Unit,
     onLongClickItem: (Int, ExtrasItem) -> Unit,
     modifier: Modifier = Modifier,
+    cardHeight: Dp = Cards.heightEpisode,
+    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
 ) {
     ItemRow(
         title = stringResource(R.string.extras_title),
         items = extras,
+        titleStyle = titleStyle,
         onClickItem = onClickItem,
         onLongClickItem = onLongClickItem,
         cardContent = { index, item, mod, onClick, onLongClick ->
@@ -31,7 +36,7 @@ fun ExtrasRow(
                 onLongClick = onLongClick,
                 modifier = mod,
                 showImageOverlay = true,
-                imageHeight = Cards.heightEpisode,
+                imageHeight = cardHeight,
                 imageWidth = Dp.Unspecified,
                 imageUrl = item?.imageUrl,
                 isFavorite = false,
