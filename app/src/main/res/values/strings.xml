@@ -867,6 +867,10 @@
     <string name="wanted_missing_undated">Out now, but isn\'t in the library yet</string>
     <string name="wanted_downloading_long">Downloading now</string>
     <string name="wanted_close">Close</string>
+    <string name="wanted_show">Upcoming and missing</string>
+    <string name="wanted_show_on">Shown as faded cards</string>
+    <string name="wanted_show_off">Hidden</string>
+    <string name="companion_outdated">Needs the latest companion</string>
     <string name="companion_restart">Restart companion</string>
     <string name="companion_waiting">Checking…</string>
     <string name="companion_running">Running</string>

@@ -117,6 +117,7 @@ fun PreferencesContent(
     val state = rememberLazyListState()
     var preferences by remember { mutableStateOf(initialPreferences) }
     val currentUser by viewModel.currentUser.collectAsState()
+    LaunchedEffect(currentUser?.id) { viewModel.checkCompanion() }
     var showPinFlow by remember { mutableStateOf(false) }
     var showVersionDialog by remember { mutableStateOf(false) }
     val players by viewModel.externalPlayers.collectAsState()
@@ -420,9 +421,30 @@ fun PreferencesContent(
                                     )
                                 }
 
+                                AppPreference.ShowWanted -> {
+                                    val shown by viewModel.wantedShown.collectAsState()
+                                    val status by viewModel.companionStatus.collectAsState()
+                                    SwitchPreference(
+                                        title = stringResource(pref.title),
+                                        value = shown == true,
+                                        onClick = viewModel::toggleWantedShown,
+                                        modifier = focusModifier,
+                                        summary =
+                                            stringResource(
+                                                when {
+                                                    shown == true -> R.string.wanted_show_on
+                                                    shown == false -> R.string.wanted_show_off
+                                                    status == null -> R.string.companion_waiting
+                                                    status == CompanionStatus.RUNNING -> R.string.companion_outdated
+                                                    else -> R.string.companion_unreachable
+                                                },
+                                            ),
+                                        interactionSource = interactionSource,
+                                    )
+                                }
+
                                 AppPreference.RestartCompanion -> {
                                     val status by viewModel.companionStatus.collectAsState()
-                                    LaunchedEffect(Unit) { viewModel.checkCompanion() }
                                     ClickPreference(
                                         title = stringResource(pref.title),
                                         onClick = viewModel::restartCompanion,

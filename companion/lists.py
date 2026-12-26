@@ -161,7 +161,7 @@ def match_text(jellyfin, text):
 
 
 def list_playlists(jellyfin, _):
-    active = {check_id(i) for i in read_watch_orders(jellyfin.watch_order_prefs())}
+    active = {check_id(i) for i in read_watch_orders(jellyfin.freeatre_prefs())}
     found = jellyfin.items(recursive="true", includeItemTypes="Playlist", sortBy="SortName", enableImages="false", fields="ChildCount")
     return [
         {
@@ -196,7 +196,7 @@ def create_playlist(jellyfin, body):
 
 def get_playlist(jellyfin, _, playlist):
     details = jellyfin.call("GET", f"/Items/{playlist}", {"userId": jellyfin.user})
-    active = {check_id(i) for i in read_watch_orders(jellyfin.watch_order_prefs())}
+    active = {check_id(i) for i in read_watch_orders(jellyfin.freeatre_prefs())}
     return {
         "id": playlist,
         "name": details["Name"],
@@ -219,12 +219,12 @@ def save_playlist(jellyfin, body, playlist):
 
 
 def set_watch_order(jellyfin, body, playlist):
-    prefs = jellyfin.watch_order_prefs()
+    prefs = jellyfin.freeatre_prefs()
     orders = {k: v for k, v in read_watch_orders(prefs).items() if check_id(k) != playlist}
     if body.get("enabled"):
         orders[str(uuid.UUID(playlist))] = datetime.now().isoformat(timespec="seconds")
     prefs["CustomPrefs"] = {**(prefs.get("CustomPrefs") or {}), PREFS_KEY: json.dumps({"value": orders})}
-    jellyfin.save_watch_order_prefs(prefs)
+    jellyfin.save_freeatre_prefs(prefs)
     return {}
 
 

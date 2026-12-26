@@ -153,6 +153,34 @@ function companionStatus() {
   return el('div', { className: 'bar status' }, text, button);
 }
 
+/** Who sees what Sonarr and Radarr are waiting for. Administrators can choose for everyone */
+function wantedChoices() {
+  const section = el('section', { hidden: true },
+    el('h2', {}, 'Upcoming and missing'),
+    el('p', { className: 'quiet' }, 'Faded cards on the TV for what Sonarr and Radarr are waiting for.'));
+  api('GET', 'wanted/people').then((people) => {
+    for (const person of people) {
+      const toggle = el('input', { type: 'checkbox', checked: person.shown });
+      toggle.addEventListener('change', () => run(toggle, async () => {
+        const shown = toggle.checked;
+        try {
+          await api('PUT', `wanted/people/${person.id}`, { shown });
+          toast(`${shown ? 'Shown to' : 'Hidden from'} ${person.name}. The TV can take 5 minutes to catch up`);
+        } catch (error) {
+          toggle.checked = !shown;
+          throw error;
+        }
+      }));
+      section.append(el('label', { className: 'switch' }, toggle, el('span', {}, person.name)));
+    }
+    section.hidden = false;
+  }, (error) => {
+    section.append(el('p', { className: 'error' }, error.message));
+    section.hidden = false;
+  });
+  return section;
+}
+
 // ---- Sign in ----
 
 function signOut() {
@@ -203,6 +231,7 @@ async function showLists() {
             ? el('span', { className: 'on' }, 'In Continue Watching')
             : el('span', { className: 'quiet' }, list.count == null ? '' : plural(list.count, 'item'))))))
       : el('p', { className: 'quiet' }, 'No playlists yet. Make a new list, then add shows to it or import one.'),
+    wantedChoices(),
     companionStatus(),
     el('button', { className: 'plain quiet', onclick: signOut }, `Sign out ${session.name}`),
   );

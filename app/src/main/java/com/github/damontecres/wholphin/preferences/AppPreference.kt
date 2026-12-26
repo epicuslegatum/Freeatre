@@ -807,6 +807,13 @@ sealed interface AppPreference<Pref, T> {
                 setter = { prefs, _ -> prefs },
             )
 
+        val ShowWanted =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.wanted_show,
+                getter = { },
+                setter = { prefs, _ -> prefs },
+            )
+
         val RestartCompanion =
             AppClickablePreference<AppPreferences>(
                 title = R.string.companion_restart,
@@ -1265,6 +1272,7 @@ val basicPreferences =
                 listOf(
                     AppPreference.ProtectProfilePreference,
                     AppPreference.CustomizeHome,
+                    AppPreference.ShowWanted,
                     AppPreference.UserPinnedNavDrawerItems,
                     AppPreference.UserInterfaceLanguage,
                     AppPreference.UserProfileSettings,

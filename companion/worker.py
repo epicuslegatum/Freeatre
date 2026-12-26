@@ -46,6 +46,15 @@ class WorkerHandler(Handler):
             found = re.fullmatch(rf"/api/wanted/(library|show)/{ID}", self.path)
             if found:
                 return getattr(self.wanted, found[1])(jellyfin, found[2])
+            if self.path == "/api/wanted/people":
+                return self.wanted.people_choices(jellyfin)
+        found = re.fullmatch(rf"/api/wanted/people/{ID}", self.path)
+        if found and self.command == "GET":
+            return self.wanted.get_choice(jellyfin, found[1])
+        if found and self.command == "PUT":
+            if not isinstance((body or {}).get("shown"), bool):
+                raise ApiError(400, "Say whether to show them")
+            return self.wanted.set_choice(jellyfin, found[1], body["shown"])
         for method, pattern, action in ROUTES:
             found = pattern.fullmatch(self.path)
             if found and method == self.command:

@@ -62,6 +62,26 @@ class CompanionService
 
         suspend fun getForSeries(seriesId: UUID): List<WantedSeason> = getList("show/${seriesId.toPath()}")
 
+        /**
+         * Whether the current user wants to see things that aren't in Jellyfin yet, or null if the companion can't say
+         */
+        suspend fun isWantedShown(): Boolean? = requestChoice(null)
+
+        /**
+         * Returns the new value like [isWantedShown]
+         */
+        suspend fun setWantedShown(shown: Boolean): Boolean? = requestChoice(WantedChoice(shown)).also { cache.clear() }
+
+        private suspend fun requestChoice(change: WantedChoice?): Boolean? =
+            try {
+                val user = serverRepository.currentUser ?: throw IOException("Not signed in")
+                val body = change?.let { json.encodeToString(it) }
+                json.decodeFromString<WantedChoice>(request("api/wanted/people/${user.id.toPath()}", "PUT", body)).shown
+            } catch (ex: IOException) {
+                Timber.w(ex, "Could not get or change whether wanted items are shown")
+                null
+            }
+
         suspend fun getStatus(): CompanionStatus =
             try {
                 val status = json.decodeFromString<StatusResponse>(request("control/status"))
@@ -76,7 +96,7 @@ class CompanionService
          */
         suspend fun restart(): CompanionStatus {
             try {
-                request("control/restart", post = true)
+                request("control/restart", "POST", "{}")
             } catch (ex: IOException) {
                 Timber.w(ex, "Could not restart companion")
                 return getStatus()
@@ -114,7 +134,8 @@ class CompanionService
 
         private suspend fun request(
             path: String,
-            post: Boolean = false,
+            method: String = "GET",
+            body: String? = null,
         ): String =
             withContext(WholphinDispatchers.IO) {
                 val url = getUrl(path) ?: throw IOException("No server")
@@ -126,7 +147,7 @@ class CompanionService
                         .url(url)
                         .header("X-Freeatre-Token", token)
                         .header("X-Freeatre-User", user.id.toServerString())
-                        .apply { if (post) post("{}".toRequestBody("application/json".toMediaType())) }
+                        .apply { if (body != null) method(method, body.toRequestBody("application/json".toMediaType())) }
                         .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("Companion returned ${response.code}")
@@ -159,6 +180,11 @@ enum class CompanionStatus {
     STOPPED,
     UNREACHABLE,
 }
+
+@Serializable
+private data class WantedChoice(
+    val shown: Boolean,
+)
 
 @Serializable
 private data class StatusResponse(

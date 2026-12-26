@@ -69,18 +69,41 @@ class PreferencesViewModel
         /** Null while waiting for it */
         val companionStatus = MutableStateFlow<CompanionStatus?>(null)
 
+        /** Null if the companion hasn't said */
+        val wantedShown = MutableStateFlow<Boolean?>(null)
+
         private var companionJob: Job? = null
 
         fun checkCompanion() {
             if (companionJob?.isActive == true) return
-            companionJob = viewModelScope.launchIO { companionStatus.value = companionService.getStatus() }
+            companionJob =
+                viewModelScope.launchIO {
+                    wantedShown.value = companionService.isWantedShown()
+                    companionStatus.value = companionService.getStatus()
+                }
         }
 
         fun restartCompanion() {
             // Pressing it again while waiting does nothing
             if (companionJob?.isActive == true) return
             companionStatus.value = null
-            companionJob = viewModelScope.launchIO { companionStatus.value = companionService.restart() }
+            companionJob =
+                viewModelScope.launchIO {
+                    val status = companionService.restart()
+                    wantedShown.value = companionService.isWantedShown()
+                    companionStatus.value = status
+                }
+        }
+
+        fun toggleWantedShown() {
+            val shown = wantedShown.value ?: return checkCompanion()
+            if (companionJob?.isActive == true) return
+            companionJob =
+                viewModelScope.launchIO {
+                    val updated = companionService.setWantedShown(!shown)
+                    wantedShown.value = updated
+                    if (updated == null) companionStatus.value = companionService.getStatus()
+                }
         }
 
         val currentUser =

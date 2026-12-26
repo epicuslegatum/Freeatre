@@ -28,6 +28,8 @@ class FakeJellyfin(BaseHTTPRequestHandler):
     """Just enough of Jellyfin to test against"""
 
     USER, PLAYLIST, SONGS = new_id(1), new_id(2), new_id(3)
+    OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    other_prefs = {}
 
     @classmethod
     def reset(cls):
@@ -80,12 +82,22 @@ class FakeJellyfin(BaseHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if path == "/DisplayPreferences/default":
             assert query["client"] == "Freeatre"
+            if query["userId"] != self.USER:
+                if not self.policy.get("IsAdministrator"):
+                    return self.reply(403)
+                if self.command == "GET":
+                    return self.reply(200, self.other_prefs)
+                type(self).other_prefs = body
+                return self.reply(204)
             if self.command == "GET":
                 return self.reply(200, self.prefs)
             type(self).prefs = body
             return self.reply(204)
+        if path == "/Users":
+            others = [{"Id": self.OTHER, "Name": "kid"}, {"Id": new_id(99), "Name": "gone", "Policy": {"IsDisabled": True}}]
+            return self.reply(200, [{"Id": self.USER, "Name": "ry"}, *others])
         if path == "/Users/Me":
-            return self.reply(200, {"Id": self.USER, "Policy": self.policy})
+            return self.reply(200, {"Id": self.USER, "Name": "ry", "Policy": self.policy})
         if path == f"/Items/{self.TV}":
             return self.reply(200, {"Id": self.TV, "CollectionType": "tvshows"})
         if parts[0] == "Items" and len(parts) == 2 and parts[1] in self.library:
@@ -315,7 +327,7 @@ def series(n, title, files, tvdb=None, **extra):
         "title": title,
         "tvdbId": tvdb or n * 1000,
         "monitored": True,
-        "rootFolderPath": "/tv",
+        "path": f"/tv/{title}",
         "statistics": {"episodeFileCount": files},
         "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/x.jpg"}],
         "seasons": [],
@@ -338,7 +350,7 @@ def episode(n, show, season, number, days, **extra):
 
 
 def film(n, title, **extra):
-    return {"id": n, "title": title, "tmdbId": n, "year": 2027, "monitored": True, "hasFile": False, "rootFolderPath": "/films", **extra}
+    return {"id": n, "title": title, "tmdbId": n, "year": 2027, "monitored": True, "hasFile": False, "path": f"/films/{title}", **extra}
 
 
 class WantedTest(unittest.TestCase):
@@ -356,7 +368,7 @@ class WantedTest(unittest.TestCase):
                 series(4, "Charmed", 0, firstAired=when(-900)),
                 series(5, "Ignored", 0, monitored=False),
                 series(6, "Secret Show", 9, nextAiring=when(3)),
-                series(7, "Kids Show", 0, rootFolderPath="/kids"),
+                series(7, "Kids Show", 0, path="/kids/Kids Show"),
             ],
             "episode": [
                 episode(11, 1, 1, 2, -90, hasFile=True),
@@ -381,7 +393,7 @@ class WantedTest(unittest.TestCase):
                 film(71, "Soon", digitalRelease=when(5), physicalRelease=when(50), inCinemas=when(-60)),
                 film(72, "Out", physicalRelease=when(-5), status="released"),
                 film(73, "Only in cinemas", inCinemas=when(-5), status="inCinemas"),
-                film(500, "Serenity", digitalRelease=when(5)),
+                film(500, "Serenity", hasFile=True, digitalRelease=when(5)),
                 film(74, "Got it", hasFile=True, digitalRelease=when(5)),
             ],
         }
@@ -412,7 +424,7 @@ class WantedTest(unittest.TestCase):
 
     def test_coming_soon_hides_what_they_can_not_see(self):
         FakeJellyfin.sees = ["Buffy the Vampire Slayer"]
-        self.assertEqual(["The Boys"], [i.get("show") for i in self.get("coming-soon")])
+        self.assertEqual([], self.get("coming-soon"))
 
     def test_limited_accounts_only_see_shows_they_have(self):
         FakeJellyfin.policy = {"MaxParentalRating": 7}
@@ -423,20 +435,50 @@ class WantedTest(unittest.TestCase):
         found = self.get(f"library/{FakeJellyfin.TV}")
         # In Jellyfin: Angel, Buffy, Doctor Who, Doctor Who
         self.assertEqual(
-            [("The Boys", 1, "upcoming"), ("Charmed", 2, "downloading"), ("Kids Show", 4, "unknown")],
+            [("The Boys", 1, "upcoming"), ("Charmed", 2, "downloading")],
             [(i["title"], i["before"], i["status"]) for i in found],
         )
 
     def test_library_goes_by_folder(self):
-        self.sonarr["series"].append(series(8, "Doctor Who", 2, tvdb=400, rootFolderPath="/kids"))
+        self.sonarr["series"].append(series(8, "Doctor Who", 2, tvdb=400, path="/kids/Doctor Who"))
         self.load()
         self.assertIn("Kids Show", [i["title"] for i in self.get(f"library/{FakeJellyfin.TV}")])
         # The same person's library, but this one has nothing from /kids
         jellyfin = common.Jellyfin(front.FrontHandler.jellyfin_url, "good", FakeJellyfin.USER)
         person = worker.WorkerHandler.wanted.person(jellyfin)
-        FakeJellyfin.sees = ["Angel"]
+        FakeJellyfin.sees = ["Angel", "Buffy the Vampire Slayer"]
         titles = [i["title"] for i in worker.WorkerHandler.wanted.load_library(jellyfin, person, FakeJellyfin.TV)]
         self.assertEqual(["The Boys", "Charmed"], titles)
+
+    def test_a_kids_account_sees_nothing_from_other_folders(self):
+        # Including when they have a copy of something that's mostly in the other library
+        kids = [film(80, "Kids film", path="/kids films/a", digitalRelease=when(5))]
+        kids += [film(500, "Serenity", hasFile=True, path="/kids films/b")]
+        self.radarr["movie"] = [f for f in self.radarr["movie"] if f["id"] != 500] + kids
+        self.radarr["movie"] += [film(81, "New folder", path="/new/a", digitalRelease=when(5))]
+        self.load()
+        FakeJellyfin.sees = ["Serenity"]
+        self.assertEqual(["Kids film"], [i["title"] for i in self.get("coming-soon")])
+
+    def test_turning_it_off(self):
+        me, other = (f"/api/wanted/people/{i}" for i in (FakeJellyfin.USER, FakeJellyfin.OTHER))
+        FakeJellyfin.prefs = {"CustomPrefs": {"watchOrders": "kept"}}
+        self.assertEqual({"shown": False}, self.call("PUT", me, {"shown": False})[1])
+        self.assertEqual({"watchOrders": "kept", "wanted": "off"}, FakeJellyfin.prefs["CustomPrefs"])
+        for path in ("coming-soon", f"library/{FakeJellyfin.TV}", f"show/{new_id(200)}"):
+            self.assertEqual([], self.get(path))
+        self.assertEqual([("ry", False)], [(p["name"], p["shown"]) for p in self.get("people")])
+        self.call("PUT", me, {"shown": True})
+        self.assertEqual({"watchOrders": "kept"}, FakeJellyfin.prefs["CustomPrefs"])
+        self.assertEqual(3, len(self.get("coming-soon")))
+        self.assertEqual(403, self.call("PUT", other, {"shown": False})[0])
+        self.assertEqual(403, self.call("GET", other)[0])
+        self.assertEqual(400, self.call("PUT", me, {"shown": "no"})[0])
+
+    def test_administrators_choose_for_everyone(self):
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        self.call("PUT", f"/api/wanted/people/{FakeJellyfin.OTHER}", {"shown": False})
+        self.assertEqual([("ry", True), ("kid", False)], [(p["name"], p["shown"]) for p in self.get("people")])
 
     def test_show(self):
         first, second = self.get(f"show/{new_id(200)}")

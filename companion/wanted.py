@@ -8,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from common import ApiError, Jellyfin, check_id
@@ -18,6 +19,8 @@ RETRY = 60
 LIBRARY_CACHE = 5 * 60
 SOON_DAYS = 365
 SOON_LIMIT = 40
+# Kept with each person's Jellyfin settings, alongside their watch orders
+PREF_KEY = "wanted"
 NAMESPACE = uuid.UUID("5a3e0f0c-9a83-4d0c-8a53-0b7c3d1f7a11")
 
 
@@ -73,6 +76,10 @@ class Cached:
         with self.lock:
             self.values[key] = (now + self.seconds, value)
         return value
+
+    def forget(self, key):
+        with self.lock:
+            self.values.pop(key, None)
 
     def clear(self):
         with self.lock:
@@ -171,6 +178,30 @@ def file_count(series):
     return (series.get("statistics") or {}).get("episodeFileCount", 0)
 
 
+def has_files(kind, source):
+    return file_count(source) > 0 if kind == "show" else bool(source.get("hasFile"))
+
+
+def folder(source):
+    """The folder that a film's or show's own folder is in. Radarr doesn't always give rootFolderPath"""
+    path = (source.get("path") or "").replace("\\", "/").rstrip("/")
+    return path.rpartition("/")[0]
+
+
+def folders_of(kind, library, sources):
+    """The folders that a library is made from, going by which films or shows it has
+
+    Needs most of what was downloaded to a folder, because one library can have its own copy of a
+    few things from another. Folders with nothing downloaded can't be placed, so are left out.
+    """
+    downloaded, here = Counter(), Counter()
+    for source in sources:
+        if has_files(kind, source):
+            downloaded[folder(source)] += 1
+            here[folder(source)] += library.find(kind, source) is not None
+    return {f for f, total in downloaded.items() if f and here[f] * 2 >= total}
+
+
 # ---- Matching with Jellyfin ----
 
 
@@ -193,9 +224,6 @@ class Library:
             if found:
                 return found
         return self.by_key.get((kind, normalise(source["title"]), source.get("year")))
-
-    def has(self, kind):
-        return any(k[0] == kind for k in self.by_key)
 
 
 def sort_name(title):
@@ -229,6 +257,7 @@ class Wanted:
         self.people = Cached(LIBRARY_CACHE)
         self.libraries = Cached(LIBRARY_CACHE)
         self.episodes = Cached(REFRESH)
+        self.choices = Cached(LIBRARY_CACHE)
 
     # -- Keeping up to date --
 
@@ -301,22 +330,54 @@ class Wanted:
         key = hashlib.sha256(f"{jellyfin.user}/{jellyfin.token}".encode()).hexdigest()
         return self.people.get(key, load)
 
-    def may_see(self, person, kind, source, has_files):
+    def may_see(self, person, kind, source, folders):
         """Something downloaded but not in their Jellyfin is hidden from them, so don't give it away"""
         if person["library"].find(kind, source):
             return True
-        return not has_files and not person["limited"] and person["library"].has(kind)
+        return not has_files(kind, source) and not person["limited"] and folder(source) in folders
+
+    def is_shown(self, jellyfin, user=None):
+        """Whether someone wants to see any of this. Only use after checking that they're signed in"""
+        user = user or jellyfin.user
+        return self.choices.get(user, lambda: (jellyfin.freeatre_prefs(user).get("CustomPrefs") or {}).get(PREF_KEY) != "off")
+
+    def get_choice(self, jellyfin, user):
+        # Not from the cache, since Jellyfin checks whether they may ask about this person
+        self.choices.forget(user)
+        return {"shown": self.is_shown(jellyfin, user)}
+
+    def set_choice(self, jellyfin, user, shown):
+        prefs = jellyfin.freeatre_prefs(user)
+        custom = {k: v for k, v in (prefs.get("CustomPrefs") or {}).items() if k != PREF_KEY}
+        prefs["CustomPrefs"] = custom if shown else {**custom, PREF_KEY: "off"}
+        jellyfin.save_freeatre_prefs(prefs, user)
+        self.choices.forget(user)
+        return {"shown": shown}
+
+    def people_choices(self, jellyfin):
+        """Everyone, for an administrator, or else just themselves"""
+        me = jellyfin.me()
+        users = jellyfin.call("GET", "/Users") if (me.get("Policy") or {}).get("IsAdministrator") else [me]
+        return [
+            {"id": check_id(u["Id"]), "name": u["Name"], **self.get_choice(jellyfin, check_id(u["Id"]))}
+            for u in users
+            if not (u.get("Policy") or {}).get("IsDisabled")
+        ]
 
     def coming_soon(self, jellyfin):
         person = self.person(jellyfin)
+        if not self.is_shown(jellyfin):
+            return []
         found, seen = [], set()
         with self.lock:
+            show_folders = folders_of("show", person["library"], self.series.values())
+            film_folders = folders_of("film", person["library"], self.films.values())
             for episode in sorted(self.calendar, key=lambda e: e.get("airDateUtc") or "9"):
                 series = self.series.get(episode["seriesId"])
                 # Only the next episode of each show
                 if not series or series["id"] in seen or episode.get("hasFile") or not series.get("monitored"):
                     continue
-                if not self.may_see(person, "show", series, file_count(series) > 0):
+                if not self.may_see(person, "show", series, show_folders):
                     continue
                 item = person["library"].find("show", series)
                 new = episode_entry(series, episode, self.episode_queue, seriesId=item and check_id(item["Id"]))
@@ -324,7 +385,7 @@ class Wanted:
                     seen.add(series["id"])
                     found.append((parse_time(episode["airDateUtc"]), new))
             for film in self.films.values():
-                if film.get("hasFile") or not film.get("monitored") or not self.may_see(person, "film", film, False):
+                if film.get("hasFile") or not film.get("monitored") or not self.may_see(person, "film", film, film_folders):
                     continue
                 new = film_entry(film, self.film_queue)
                 if new["status"] == "upcoming" and not person["library"].find("film", film):
@@ -333,7 +394,7 @@ class Wanted:
 
     def library(self, jellyfin, library):
         person = self.person(jellyfin)
-        if person["limited"]:
+        if person["limited"] or not self.is_shown(jellyfin):
             return []
         key = f"{jellyfin.user}/{jellyfin.token}/{library}"
         return self.libraries.get(hashlib.sha256(key.encode()).hexdigest(), lambda: self.load_library(jellyfin, person, library))
@@ -356,20 +417,12 @@ class Wanted:
         with self.lock:
             sources = list((self.series if kind == "show" else self.films).values())
             queue = self.series_queue if kind == "show" else self.film_queue
-        # With several libraries, go by which one already has things from the same folder
-        folders, folders_here = set(), set()
-        for source in sources:
-            if person["library"].find(kind, source):
-                folders.add(source.get("rootFolderPath"))
-            if here.find(kind, source):
-                folders_here.add(source.get("rootFolderPath"))
+        folders = folders_of(kind, here, sources)
         found = []
         for source in sources:
-            has_files = file_count(source) > 0 if kind == "show" else source.get("hasFile")
-            folder = source.get("rootFolderPath")
-            if has_files or not source.get("monitored") or person["library"].find(kind, source):
+            if has_files(kind, source) or not source.get("monitored") or person["library"].find(kind, source):
                 continue
-            if folder in folders and folder not in folders_here:
+            if folder(source) not in folders:
                 continue
             name = sort_name(source["title"])
             new = show_entry(source, queue) if kind == "show" else film_entry(source, queue)
@@ -380,6 +433,8 @@ class Wanted:
     def show(self, jellyfin, item):
         """Missing and upcoming episodes for a show in Jellyfin, by season"""
         self.person(jellyfin)
+        if not self.is_shown(jellyfin):
+            return []
         details = jellyfin.call("GET", f"/Items/{item}", {"userId": jellyfin.user})
         if details.get("Type") != "Series":
             return []

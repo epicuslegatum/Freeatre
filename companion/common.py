@@ -73,12 +73,13 @@ class Jellyfin:
         return self.call("GET", "/Users/Me")
 
     # "Freeatre" is shared with the TV app, see WatchOrderService.kt
-    def watch_order_prefs(self):
-        query = {"userId": self.user, "client": "Freeatre"}
+    def freeatre_prefs(self, user=None):
+        """Jellyfin only lets administrators ask for someone else's"""
+        query = {"userId": user or self.user, "client": "Freeatre"}
         return self.call("GET", "/DisplayPreferences/default", query)
 
-    def save_watch_order_prefs(self, prefs):
-        query = {"userId": self.user, "client": "Freeatre"}
+    def save_freeatre_prefs(self, prefs, user=None):
+        query = {"userId": user or self.user, "client": "Freeatre"}
         self.call("POST", "/DisplayPreferences/default", query, prefs)
 
 

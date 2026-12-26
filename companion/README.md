@@ -15,6 +15,19 @@ It asks for the addresses of Jellyfin, Sonarr and Radarr, and the API keys of th
 
 It starts whenever the server does. The TV app expects it at the same address as Jellyfin, on port 8765.
 
+## Who sees what
+
+Something that isn't in Jellyfin yet goes in the library that has most of what's been downloaded to the same folder, and only people who can see that library see it. If nothing has been downloaded to a folder yet, there's no way to tell where it belongs, so it isn't shown.
+
+Each person can turn all of it off in the TV app's settings or on the web page, where Jellyfin administrators can also choose for everyone else.
+
+## To update
+
+```
+git pull
+sudo ./install.sh
+```
+
 ## If it stops working
 
 It restarts by itself if it crashes or hangs. To restart it by hand, use Settings > Restart companion on the TV, or Restart companion on the web page. Those work even when the rest has crashed, because a separate small program (`freeatre-front`) handles them. If that isn't running either:
