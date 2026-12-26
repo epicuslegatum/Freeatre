@@ -48,6 +48,9 @@ class CardLookService
         private val _artwork = MutableStateFlow(CardArtworks())
         val artwork: StateFlow<CardArtworks> = _artwork.asStateFlow()
 
+        @Volatile
+        private var savedArtwork = ""
+
         init {
             CoroutineScope(SupervisorJob() + WholphinDispatchers.IO).launch {
                 try {
@@ -71,12 +74,11 @@ class CardLookService
          * Watch for changes until cancelled, more often while someone is making them
          */
         suspend fun follow() {
-            var known = 0L
+            var known = ""
             while (true) {
                 val latest = refresh()
-                val art = latest?.art ?: 0L
-                // Compared like this because Android's lint crashes on a nullable one, which stops the build
-                if (art.compareTo(known) != 0 && refreshArtwork()) {
+                val art = latest?.art?.toString().orEmpty()
+                if (art != known && refreshArtwork()) {
                     known = art
                 }
                 delay(if (latest?.changing == true) 3.seconds else 20.seconds)
@@ -102,9 +104,12 @@ class CardLookService
                     Timber.w(ex, "Unexpected artwork")
                     return false
                 }
-            if (new != _artwork.value) {
+            // Compared as text because comparing the objects crashes Android's lint, which stops the build
+            val text = json.encodeToString(new)
+            if (text != savedArtwork) {
+                savedArtwork = text
                 _artwork.value = new
-                save(artFile, json.encodeToString(new))
+                save(artFile, text)
             }
             return true
         }
