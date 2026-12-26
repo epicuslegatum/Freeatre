@@ -33,6 +33,8 @@ data class CardLook(
     val titleSize: Int = 75,
     /** Percentage of the card's height */
     val titlePosition: Int = 75,
+    val titleShadow: Int = 85,
+    val titleFade: Int = 65,
     val tagSize: Int = 9,
     val tagPosition: Int = 4,
     val tagSpacing: Int = 5,
@@ -56,6 +58,8 @@ data class CardLook(
             speed = speed.coerceIn(0, 1000),
             titleSize = titleSize.coerceIn(10, 150),
             titlePosition = titlePosition.coerceIn(0, 100),
+            titleShadow = titleShadow.coerceIn(0, 100),
+            titleFade = titleFade.coerceIn(0, 100),
             tagSize = tagSize.coerceIn(2, 30),
             tagPosition = tagPosition.coerceIn(0, 50),
             tagSpacing = tagSpacing.coerceIn(0, 50),
@@ -82,6 +86,7 @@ enum class CardPictureType {
  * The images that the companion has for cards, by item
  *
  * @param base goes before the name of a file
+ * @param sized whether the companion can make them any size
  */
 @Serializable
 data class CardArtworks(
@@ -91,8 +96,23 @@ data class CardArtworks(
         UUID,
         CardArtwork,
     > = mapOf(),
+    val sized: Boolean = false,
 ) {
-    fun url(part: CardArtworkPart): String? = part.file?.let { base + it }
+    /**
+     * @param width how many pixels wide it will be at its biggest
+     */
+    fun url(
+        part: CardArtworkPart,
+        width: Int,
+    ): String? = part.file?.let { if (sized) "$base$it/${sizeStep(width)}" else base + it }
+
+    companion object {
+        private const val STEP = 16
+        private const val MAX_WIDTH = 2560
+
+        /** The next size up of those that the companion makes, see sizes.py */
+        fun sizeStep(width: Int): Int = ((width + STEP - 1) / STEP * STEP).coerceIn(STEP, MAX_WIDTH)
+    }
 }
 
 @Serializable

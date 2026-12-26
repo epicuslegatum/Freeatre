@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.data.model.HomeRowViewOptions
+import com.github.damontecres.wholphin.ui.cards.overhang
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.delay
 
@@ -64,12 +65,13 @@ fun PlaceholderGrid(
     modifier: Modifier = Modifier,
 ) = Placeholder(modifier) { color ->
     val spacing = (look.spacing / 2f).dp.toPx()
-    val width = (size.width - spacing * (look.columns - 1)) / look.columns
+    val width = (size.width - spacing * (look.columns - 1)) / (look.columns + look.overhang * 2)
+    val left = width * look.overhang
     val height = width * look.height / 100
     var y = 16.dp.toPx()
     while (y < size.height) {
         repeat(look.columns) { column ->
-            card(color, Offset(column * (width + spacing), y), Size(width, height), width * look.corners / 100)
+            card(color, Offset(left + column * (width + spacing), y), Size(width, height), width * look.corners / 100)
         }
         y += height + spacing
     }

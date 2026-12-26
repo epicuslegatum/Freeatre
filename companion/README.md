@@ -1,6 +1,6 @@
 # Freeatre companion
 
-Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It does four things:
+Runs on the home server alongside Jellyfin. It needs Python 3, and Pillow (Debian's `python3-pil`, which the install script adds) to make sharp images in the size that the TV shows them. Image originals are kept in `/var/lib/freeatre-companion`, usually 1 to 2 MB for each film and show. It does four things:
 
 - A web page for building watch orders on a phone or PC
 - Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It only reads from them, every 15 minutes.

@@ -173,9 +173,11 @@ function sizeStrip() {
   if (!strip?.children.length) return;
   const { look } = frameEditor;
   const gap = 0.16;
+  // Room for a title to grow at either end
+  const room = Math.max(gap, overhang(look));
   const count = strip.children.length;
   // As big as fits, leaving room to grow
-  const wide = strip.clientWidth / (count + gap * (count + 1));
+  const wide = strip.clientWidth / (count + gap * (count - 1) + room * 2);
   const tall = innerHeight * 0.6 / (look.height / 100 + 0.3);
   const width = Math.min(wide, tall);
   const start = (strip.clientWidth - width * (count + gap * (count - 1))) / 2;
@@ -183,7 +185,7 @@ function sizeStrip() {
   frameEditor.width = width;
   [...strip.children].forEach((node, i) => {
     place(node, start + i * width * (1 + gap), width * 0.15);
-    layOut(node, look, width, i === 0 ? 1 : i === count - 1 ? -1 : 0);
+    layOut(node, look, width);
   });
 }
 
@@ -410,11 +412,11 @@ async function shrink(file, seeThrough) {
   try {
     const image = el('img', { src: url });
     await image.decode().catch(() => { throw new Error("That file isn't an image this browser can open"); });
-    const most = seeThrough ? [1000, 1000] : [1920, 1920];
+    const most = seeThrough ? [2000, 2000] : [3840, 3840];
     const scale = Math.min(1, most[0] / image.naturalWidth, most[1] / image.naturalHeight);
     const canvas = el('canvas', { width: Math.max(1, Math.round(image.naturalWidth * scale)), height: Math.max(1, Math.round(image.naturalHeight * scale)) });
     canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL(seeThrough ? 'image/png' : 'image/jpeg', 0.9).split(',')[1];
+    return canvas.toDataURL(seeThrough ? 'image/png' : 'image/jpeg', 0.95).split(',')[1];
   } finally {
     URL.revokeObjectURL(url);
   }

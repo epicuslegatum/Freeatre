@@ -50,6 +50,9 @@ class WorkerHandler(Handler):
         if found and self.command == "GET":
             # Without signing in, since the names can't be guessed and they're mostly public posters
             return self.art.read(found[1])
+        found = re.fullmatch(r"/api/art/file/([0-9a-f]{32}\.(?:jpg|png))/(\d{2,4})", self.path)
+        if found and self.command == "GET":
+            return self.art.read_sized(found[1], int(found[2]))
         jellyfin = as_user(self.jellyfin_url, self.headers)
         looks = {
             ("GET", "/api/look"): lambda: self.looks.for_tv(self.art.version),

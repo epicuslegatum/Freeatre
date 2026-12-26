@@ -83,14 +83,15 @@ class PosterCardTest {
 
     @Test
     fun `Reads the companion's artwork`() {
-        val json = """{"p": {"file": "a.jpg", "ratio": 0.667, "x": 0.1, "y": 0, "zoom": 2}, "t": {"use": "words", "x": 0}, "c": ["p", "t"]}"""
+        val json = """{"p": {"file": "a.jpg", "ratio": 0.667, "x": 0.1, "zoom": 2}, "t": {"use": "words", "x": 0}, "c": ["p", "t"]}"""
         val artwork = Json.decodeFromString<CardArtwork>(json)
         assertTrue(artwork.pictureChosen && artwork.titleChosen)
         assertEquals(CardArtworkPart("a.jpg", .667f, null, .1f, 0f, 2f), artwork.picture)
         val all = CardArtworks("http://x/", mapOf(UUID(0, 1) to artwork))
         assertEquals(all, Json.decodeFromString<CardArtworks>(Json.encodeToString(all)))
-        assertEquals("http://x/a.jpg", all.url(artwork.picture!!))
-        assertEquals(null, all.url(artwork.title!!))
+        assertEquals("http://x/a.jpg", all.url(artwork.picture!!, 200))
+        assertEquals("http://x/a.jpg/208", all.copy(sized = true).url(artwork.picture!!, 200))
+        assertEquals(null, all.url(artwork.title!!, 200))
     }
 
     @Test
@@ -100,5 +101,42 @@ class PosterCardTest {
         assertTrue(area.max() / area.min() < 1.6f)
         assertEquals(1.04f, look.titleWidth(10f), .001f)
         assertEquals(.18f, look.titleWidth(.5f), .001f)
+    }
+
+    @Test
+    fun `Titles at the ends of a row have room to grow`() {
+        for (grow in listOf(0, 55, 200)) {
+            val look = CardLook(titleGrow = grow)
+            for (ratio in listOf(.5f, 2f, 4f, 10f)) {
+                assertTrue(look.titleWidth(ratio) * (1 + grow / 100f) <= 1 + look.overhang * 2)
+            }
+        }
+        assertTrue(CardLook(picture = CardPictureType.POSTER).overhang < .1f)
+    }
+
+    @Test
+    fun `Only fades the titles beside it`() {
+        assertEquals(listOf(9, 11), (0..30).filter { isBeside(it, 10, 8) })
+        // Not at the other end of the row before or after
+        assertEquals(listOf(9), (0..30).filter { isBeside(it, 8, 8) })
+        assertEquals(listOf(6), (0..30).filter { isBeside(it, 7, 8) })
+        assertEquals(emptyList<Int>(), (0..30).filter { isBeside(it, -1, 8) })
+    }
+
+    @Test
+    fun `Asks for images as big as they'll be`() {
+        val look = CardLook()
+        assertTrue(look.picturePixels(200, null) in 216..217)
+        assertTrue(look.titlePixels(200, 10f) in 322..324)
+        val artworks =
+            CardArtworks(
+                "",
+                mapOf(
+                    UUID(0, 1) to CardArtwork(CardArtworkPart("a.jpg", 2 / 3f), CardArtworkPart("b.png", 10f)),
+                    UUID(0, 2) to CardArtwork(null, CardArtworkPart("c.png", 2f)),
+                ),
+                sized = true,
+            )
+        assertEquals(listOf("a.jpg/224", "b.png/336"), artworks.allUrls(look, 200))
     }
 }

@@ -25,8 +25,11 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,6 +47,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,10 +72,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.scale
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -78,6 +88,8 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.size.Dimension
+import coil3.size.Precision
 import coil3.toBitmap
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -90,10 +102,13 @@ import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.util.LocalInterfaceCustomization
 import org.jellyfin.sdk.model.api.ImageType
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import coil3.size.Size as SizeOf
 
 private val TitleFont = FontFamily(Font(R.font.league_gothic))
 
@@ -113,7 +128,7 @@ private const val WORDS_RATIO = 2.4f
  * The companion's look.js does the same sums for its preview, so change both together.
  *
  * @param widthPx how wide it is, or 0 if that isn't known yet
- * @param edge which way to nudge the title so that it stays on the screen: 1 for the first column, -1 for the last, or else 0
+ * @param index its position in the grid, for fading the titles beside the focused one
  */
 @Composable
 fun PosterCard(
@@ -123,13 +138,23 @@ fun PosterCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    edge: Int = 0,
+    index: Int = -1,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     // Only read while drawing, so that growing doesn't recompose or lay anything out
     val growth = animateFloatAsState(if (focused) 1f else 0f, tween(look.speed, easing = LinearOutSlowInEasing), label = "growth")
     val colors = remember(look) { LookColors(look) }
+    val grid = LocalPosterGrid.current
+    LaunchedEffect(focused) {
+        if (focused) {
+            grid.focused = index
+        } else if (grid.focused == index) {
+            grid.focused = -1
+        }
+    }
+    LaunchedEffect(widthPx) { if (widthPx > 0) grid.cardWidth = widthPx }
+    val beside by remember(index, look.columns) { derivedStateOf { isBeside(index, grid.focused, look.columns) } }
     val missing = item?.wanted != null
 
     val width = with(LocalDensity.current) { widthPx.toDp() }
@@ -143,20 +168,25 @@ fun PosterCard(
                 .fillMaxWidth()
                 .aspectRatio(100f / look.height),
     ) {
+        val context = LocalContext.current
         val imageUrlService = LocalImageUrlService.current
         val artworks = LocalCardArtworks.current
         val artwork = item?.let { artworks.items[it.id] }
         // Best first, for when some can't be loaded
         val pictures =
-            remember(item, look.picture, widthPx, artwork, artworks.base) {
+            remember(item, look, widthPx, artwork, artworks.base, artworks.sized) {
                 if (item == null || widthPx <= 0) {
                     listOf()
                 } else {
                     choosePictures(
                         type = look.picture,
                         artwork = artwork,
-                        fileUrl = artworks::url,
-                        jellyfinUrl = { imageUrlService.getItemImageUrl(item, it, widthPx, (widthPx * PICTURE_HEIGHT).toInt()) },
+                        fileUrl = { artworks.url(it, look.picturePixels(widthPx, it)) },
+                        jellyfinUrl = {
+                            // As big as it gets, so that it stays sharp
+                            val pixels = look.picturePixels(widthPx, null)
+                            imageUrlService.getItemImageUrl(item, it, pixels, (pixels * PICTURE_HEIGHT).toInt())
+                        },
                     )
                 }
             }
@@ -175,72 +205,70 @@ fun PosterCard(
                         scaleY = scale
                     }.drawBehind { glow(colors.borderSelected, look, growth.value) },
         ) {
-            Card(
-                onClick = onClick,
-                onLongClick = onLongClick,
-                interactionSource = interactionSource,
-                shape = CardDefaults.shape(RoundedCornerShape(width * look.corners / 100)),
-                scale = CardDefaults.scale(1f, 1f, 1f),
-                border = CardDefaults.border(Border.None, Border.None, Border.None),
-                glow = CardDefaults.glow(Glow.None, Glow.None, Glow.None),
-                colors =
-                    CardDefaults.colors(
-                        containerColor = Color.Transparent,
-                        focusedContainerColor = Color.Transparent,
-                        pressedContainerColor = Color.Transparent,
-                    ),
+            Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .semantics { contentDescription = item?.name.orEmpty() },
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                if (missing) {
-                                    val resting = look.missing / 100f
-                                    alpha = lerp(resting, max(resting, LANDED_ALPHA), growth.value)
-                                    compositingStrategy = CompositingStrategy.Offscreen
-                                }
-                            }.background(colors.background)
-                            .drawWithCache {
-                                val fade =
-                                    Brush.verticalGradient(
-                                        *look.fadeStops(floating, framed?.bottom ?: PICTURE_HEIGHT, colors.background),
+                        .clip(RoundedCornerShape(width * look.corners / 100))
+                        .graphicsLayer {
+                            if (missing) {
+                                val resting = look.missing / 100f
+                                alpha = lerp(resting, max(resting, LANDED_ALPHA), growth.value)
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                        }.background(colors.background)
+                        .drawWithCache {
+                            val fade =
+                                Brush.verticalGradient(
+                                    *look.fadeStops(floating, framed?.bottom ?: PICTURE_HEIGHT, colors.background),
+                                )
+                            val stroke = look.borderWidth / 2f * density
+                            val corner = CornerRadius(max(0f, size.width * look.corners / 100 - stroke / 2))
+                            onDrawWithContent {
+                                drawContent()
+                                drawRect(fade)
+                                if (stroke > 0f) {
+                                    drawRoundRect(
+                                        color = lerp(colors.border, colors.borderSelected, growth.value),
+                                        topLeft = Offset(stroke / 2, stroke / 2),
+                                        size = Size(size.width - stroke, size.height - stroke),
+                                        cornerRadius = corner,
+                                        style = Stroke(stroke),
                                     )
-                                val stroke = look.borderWidth / 2f * density
-                                val corner = CornerRadius(max(0f, size.width * look.corners / 100 - stroke / 2))
-                                onDrawWithContent {
-                                    drawContent()
-                                    drawRect(fade)
-                                    if (stroke > 0f) {
-                                        drawRoundRect(
-                                            color = lerp(colors.border, colors.borderSelected, growth.value),
-                                            topLeft = Offset(stroke / 2, stroke / 2),
-                                            size = Size(size.width - stroke, size.height - stroke),
-                                            cornerRadius = corner,
-                                            style = Stroke(stroke),
-                                        )
-                                    }
                                 }
+                            }
+                        },
+            ) {
+                if (picture != null) {
+                    AsyncImage(
+                        model =
+                            remember(picture, widthPx, look.cardGrow) {
+                                val pixels = look.picturePixels(widthPx, picture.part)
+                                ImageRequest
+                                    .Builder(context)
+                                    .data(picture.url)
+                                    // Otherwise it's only as sharp as it needs to be before growing
+                                    .size(
+                                        if (picture.part == null) {
+                                            SizeOf(pixels, (pixels * PICTURE_HEIGHT).roundToInt())
+                                        } else {
+                                            SizeOf(Dimension(CardArtworks.sizeStep(pixels)), Dimension.Undefined)
+                                        },
+                                    )
+                                    // Smaller ones are fine as they are
+                                    .precision(Precision.INEXACT)
+                                    .build()
                             },
-                ) {
-                    if (picture != null) {
-                        AsyncImage(
-                            model = picture.url,
-                            contentDescription = null,
-                            contentScale = if (framed == null) ContentScale.Crop else ContentScale.FillBounds,
-                            onError = { attempt++ },
-                            modifier =
-                                if (framed == null) {
-                                    Modifier.fillMaxWidth().aspectRatio(1 / PICTURE_HEIGHT)
-                                } else {
-                                    Modifier.framed(framed)
-                                },
-                        )
-                    }
+                        contentDescription = null,
+                        contentScale = if (framed == null) ContentScale.Crop else ContentScale.FillBounds,
+                        onError = { attempt++ },
+                        modifier =
+                            if (framed == null) {
+                                Modifier.fillMaxWidth().aspectRatio(1 / PICTURE_HEIGHT)
+                            } else {
+                                Modifier.framed(framed)
+                            },
+                    )
                 }
             }
             if (item != null) {
@@ -251,8 +279,6 @@ fun PosterCard(
                     tick = colors.borderSelected,
                     modifier =
                         Modifier
-                            // Focused cards raise themselves, which would hide these
-                            .zIndex(2f)
                             .align(Alignment.BottomCenter)
                             .padding(bottom = width * look.tagPosition / 100)
                             .fadeMissing(missing, growth),
@@ -266,11 +292,32 @@ fun PosterCard(
                 look = look,
                 width = width,
                 height = height,
-                edge = edge,
+                beside = beside,
+                focused = focused,
                 growth = growth,
+                shadow = colors.background,
                 onDark = colors.background.luminance() < .2f,
             )
         }
+        // Invisible, and never grows. Whatever scrolls the page follows this, so it would jump if this moved.
+        Card(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            interactionSource = interactionSource,
+            scale = CardDefaults.scale(1f, 1f, 1f),
+            border = CardDefaults.border(Border.None, Border.None, Border.None),
+            glow = CardDefaults.glow(Glow.None, Glow.None, Glow.None),
+            colors =
+                CardDefaults.colors(
+                    containerColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    pressedContainerColor = Color.Transparent,
+                ),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = item?.name.orEmpty() },
+        ) {}
     }
 }
 
@@ -278,6 +325,69 @@ fun PosterCard(
  * The companion's images for cards. Items that aren't here use Jellyfin's.
  */
 val LocalCardArtworks = compositionLocalOf { CardArtworks() }
+
+/**
+ * What a grid of [PosterCard]s has in common
+ */
+@Stable
+class PosterGrid {
+    /** The index of the focused card, or -1 */
+    var focused by mutableIntStateOf(-1)
+
+    /** In pixels, or 0 if it isn't known yet */
+    var cardWidth by mutableIntStateOf(0)
+}
+
+val LocalPosterGrid = compositionLocalOf { PosterGrid() }
+
+internal fun isBeside(
+    index: Int,
+    focused: Int,
+    columns: Int,
+): Boolean = index >= 0 && focused >= 0 && abs(index - focused) == 1 && index / columns == focused / columns
+
+/** How many pixels wide a picture is once its card has grown */
+internal fun CardLook.picturePixels(
+    cardWidth: Int,
+    part: CardArtworkPart?,
+): Int = ceil(cardWidth * (1f + cardGrow / 100f) * (part?.let { framePicture(it).width } ?: 1f)).toInt().coerceAtLeast(1)
+
+/** The same for a title, for which a ratio that isn't known yet should be a big number */
+internal fun CardLook.titlePixels(
+    cardWidth: Int,
+    ratio: Float,
+    zoom: Float = 1f,
+): Int = ceil(cardWidth * titleWidth(ratio) * (1f + titleGrow / 100f) * zoom.coerceIn(.1f, 5f)).toInt().coerceAtLeast(1)
+
+/**
+ * How far a card or its title can reach past the card's side once it has grown, as a part of the card's width.
+ * Grids need this much space at either end.
+ */
+val CardLook.overhang: Float
+    get() {
+        val title = if (picture == CardPictureType.POSTER) 0f else titleWidth(WIDEST_TITLE) * (1f + titleGrow / 100f)
+        return max(max(0f, title - 1f), cardGrow / 100f) / 2 + .02f
+    }
+
+private const val WIDEST_TITLE = 10f
+
+/** The tallest that [titleWidth] lets titles be, as a part of the card's width */
+private const val TITLE_HEIGHT = .36f
+
+/**
+ * Every image that the companion has for cards of this size, to get ready before they're needed
+ */
+fun CardArtworks.allUrls(
+    look: CardLook,
+    cardWidth: Int,
+): List<String> =
+    items.values.flatMap { artwork ->
+        val picture = artwork.picture?.takeIf { artwork.pictureChosen || look.picture == CardPictureType.CLEAN }
+        listOfNotNull(
+            picture?.let { url(it, look.picturePixels(cardWidth, it)) },
+            artwork.title?.takeIf { picture != null }?.let { url(it, look.titlePixels(cardWidth, it.ratio, it.zoom)) },
+        )
+    }
 
 /**
  * @param hasTitle whether it's printed on it
@@ -397,7 +507,7 @@ private fun CardLook.fadeStops(
  */
 internal fun CardLook.titleWidth(ratio: Float): Float =
     min(1.04f, titleSize / 100f * sqrt(ratio / 2))
-        .coerceAtMost(.36f * ratio)
+        .coerceAtMost(TITLE_HEIGHT * ratio)
 
 /**
  * Real blurs need a newer Android than the Shield has, so this is a few outlines that get fainter
@@ -439,8 +549,10 @@ private fun FloatingTitle(
     look: CardLook,
     width: Dp,
     height: Dp,
-    edge: Int,
+    beside: Boolean,
+    focused: Boolean,
     growth: State<Float>,
+    shadow: Color,
     onDark: Boolean,
 ) {
     val chosen = artwork?.title?.takeIf { artwork.titleChosen }
@@ -452,17 +564,17 @@ private fun FloatingTitle(
     val pixels = with(LocalDensity.current) { width.roundToPx() }
     // Best first, for when some can't be loaded. It's written if they all can't.
     val urls =
-        remember(item, artwork?.title, chosen, artworks.base, pixels, look.titleGrow) {
+        remember(item, artwork?.title, chosen, artworks.base, artworks.sized, pixels, look) {
             buildList {
                 if (chosen?.use == "words") return@buildList
-                chosen?.let(artworks::url)?.let { add(it) }
+                chosen?.let { artworks.url(it, look.titlePixels(pixels, it.ratio, it.zoom)) }?.let { add(it) }
                 if (item.wanted != null || ImageType.LOGO in item.data.imageTags.orEmpty()) {
                     // As big as it gets, so that it stays sharp
                     imageUrlService
-                        .getItemImageUrl(item, ImageType.LOGO, fillWidth = (pixels * (1.04f + look.titleGrow / 100f)).toInt())
+                        .getItemImageUrl(item, ImageType.LOGO, fillWidth = look.titlePixels(pixels, WIDEST_TITLE))
                         ?.let { add(it) }
                 }
-                if (chosen == null) artwork?.title?.let(artworks::url)?.let { add(it) }
+                if (chosen == null) artwork?.title?.let { artworks.url(it, look.titlePixels(pixels, it.ratio)) }?.let { add(it) }
             }
         }
     var attempt by remember(urls) { mutableIntStateOf(0) }
@@ -475,11 +587,11 @@ private fun FloatingTitle(
     val aside = width * (chosen?.x?.coerceIn(-2f, 2f) ?: 0f)
     val middle = height * look.titlePosition / 100 + width * (chosen?.y?.coerceIn(-2f, 2f) ?: 0f)
     val scale = 1f + look.titleGrow / 100f
-    // Keep it on the screen at either end
-    val over = ((titleWidth * scale - width * (1f + look.cardGrow / 100f)) / 2).coerceAtLeast(0.dp)
     // Follow the card as it grows from its own middle
-    val across = over * edge + aside * (look.cardGrow / 100f)
+    val across = aside * (look.cardGrow / 100f)
     val down = (middle - height / 2) * (look.cardGrow / 100f)
+    val faded = animateFloatAsState(if (beside) 1f - look.titleFade / 100f else 1f, tween(look.speed), label = "faded")
+    var halo by remember(url) { mutableStateOf(url?.let { titleHalos.get(it) }) }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -496,10 +608,14 @@ private fun FloatingTitle(
                     translationX = across.toPx() * growth.value
                     translationY = down.toPx() * growth.value
                     // Here rather than with fadeMissing, which would cut off what's outside the card
-                    if (item.wanted != null) alpha = lerp(MISSING_TEXT_ALPHA, 1f, growth.value)
+                    alpha = faded.value * if (item.wanted != null) lerp(MISSING_TEXT_ALPHA, 1f, growth.value) else 1f
                     // Letters can reach a little outside
                     compositingStrategy = CompositingStrategy.ModulateAlpha
-                }.requiredSize(titleWidth, titleHeight),
+                }.requiredSize(titleWidth, titleHeight)
+                .drawBehind {
+                    val strength = look.titleShadow / 100f * growth.value
+                    halo?.takeIf { strength > 0f }?.let { drawHalo(it, shadow, strength) }
+                },
     ) {
         if (url == null) {
             BasicText(
@@ -509,6 +625,11 @@ private fun FloatingTitle(
                         color = if (onDark) Color.White else Color.Black,
                         fontFamily = TitleFont,
                         textAlign = TextAlign.Center,
+                        shadow =
+                            Shadow(
+                                shadow.copy(alpha = look.titleShadow / 100f),
+                                blurRadius = with(LocalDensity.current) { (width * .06f).toPx() },
+                            ).takeIf { focused && look.titleShadow > 0 },
                     ),
                 overflow = TextOverflow.Ellipsis,
                 autoSize =
@@ -522,10 +643,16 @@ private fun FloatingTitle(
         } else {
             AsyncImage(
                 model =
-                    remember(url) {
+                    remember(url, pixels, look) {
+                        val zoom = chosen?.zoom ?: 1f
                         ImageRequest
                             .Builder(context)
                             .data(url)
+                            // As big as it gets, or else it's stretched from the size that it starts at
+                            .size(
+                                CardArtworks.sizeStep(look.titlePixels(pixels, WIDEST_TITLE, zoom)),
+                                ceil(pixels * TITLE_HEIGHT * scale * zoom.coerceIn(.1f, 5f)).toInt().coerceAtLeast(1) + 1,
+                            ).precision(Precision.INEXACT)
                             // So that its colours can be looked at
                             .allowHardware(false)
                             .build()
@@ -534,8 +661,9 @@ private fun FloatingTitle(
                 contentScale = ContentScale.Fit,
                 colorFilter = if (onDark && details?.dark == true) ColorFilter.tint(Color.White) else null,
                 onSuccess = {
+                    val image = it.result.image
+                    if (halo == null) halo = createHalo(image.toBitmap()).also { new -> titleHalos.put(url, new) }
                     if (details == null) {
-                        val image = it.result.image
                         details =
                             TitleDetails(
                                 ratio = if (image.height > 0) image.width.toFloat() / image.height else 2f,
@@ -556,6 +684,65 @@ private data class TitleDetails(
 )
 
 private val titleDetails = LruCache<String, TitleDetails>(1000)
+
+/** Only small, but there's no need for more than a few screens of them */
+private val titleHalos = LruCache<String, ImageBitmap>(200)
+
+private const val HALO_WIDTH = 72
+private const val HALO_EDGE = 10
+
+/**
+ * A blurred copy of a title's shape. It's tiny, since stretching something blurred doesn't show, and
+ * the Shield's version of Android can't blur anything by itself.
+ */
+internal fun createHalo(title: Bitmap): ImageBitmap {
+    val height = (HALO_WIDTH * title.height / title.width.coerceAtLeast(1)).coerceIn(6, HALO_WIDTH * 2)
+    val small = title.scale(HALO_WIDTH, height)
+    val width = HALO_WIDTH + HALO_EDGE * 2
+    val tall = height + HALO_EDGE * 2
+    val row = IntArray(HALO_WIDTH)
+    var alphas = FloatArray(width * tall)
+    for (y in 0..<height) {
+        small.getPixels(row, 0, HALO_WIDTH, 0, y, HALO_WIDTH, 1)
+        for (x in 0..<HALO_WIDTH) alphas[(y + HALO_EDGE) * width + x + HALO_EDGE] = (row[x] ushr 24) / 255f
+    }
+    repeat(2) { alphas = blur(blur(alphas, width, tall, 1), width, tall, width) }
+    val pixels = IntArray(alphas.size) { (min(1f, alphas[it] * 1.7f) * 255).toInt() shl 24 }
+    return Bitmap.createBitmap(pixels, width, tall, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** Average with the few on either side, where [step] is 1 for across or the width for down */
+private fun blur(
+    from: FloatArray,
+    width: Int,
+    height: Int,
+    step: Int,
+) = FloatArray(from.size) { at ->
+    val place = if (step == 1) at % width else at / width
+    val last = if (step == 1) width - 1 else height - 1
+    var sum = 0f
+    for (by in -HALO_BLUR..HALO_BLUR) {
+        if (place + by in 0..last) sum += from[at + by * step]
+    }
+    sum / (HALO_BLUR * 2 + 1)
+}
+
+private const val HALO_BLUR = 3
+
+private fun DrawScope.drawHalo(
+    halo: ImageBitmap,
+    color: Color,
+    strength: Float,
+) {
+    val edge = (size.width * HALO_EDGE / HALO_WIDTH).roundToInt()
+    drawImage(
+        image = halo,
+        dstOffset = IntOffset(-edge, -edge),
+        dstSize = IntSize(size.width.roundToInt() + edge * 2, size.height.roundToInt() + edge * 2),
+        alpha = strength,
+        colorFilter = ColorFilter.tint(color),
+    )
+}
 
 /**
  * Whether nearly all of an image would disappear on black

@@ -66,8 +66,15 @@ chmod 600 "$settings"
 
 id freeatre &> /dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin freeatre
 
+# For making images the right size for the TV. Everything else works without it
+if ! /usr/bin/python3 -c "import PIL" &> /dev/null; then
+  echo "Installing python3-pil, for sharper images"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-pil > /dev/null \
+    || echo "Couldn't install python3-pil. Images will be lower quality until you run: sudo apt install python3-pil" >&2
+fi
+
 install -d "$target/web"
-install -m 644 "$here"/{art,common,front,hidden,lists,look,wanted,worker}.py "$target/"
+install -m 644 "$here"/{art,common,front,hidden,lists,look,sizes,wanted,worker}.py "$target/"
 install -m 644 "$here"/web/* "$target/web/"
 
 sandbox="User=freeatre

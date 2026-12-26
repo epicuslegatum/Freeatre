@@ -93,13 +93,13 @@ class CardLookService
             val response = companionService.getArt() ?: return false
             val new =
                 try {
+                    val decoded = json.decodeFromString<ArtResponse>(response)
                     val items =
-                        json
-                            .decodeFromString<ArtResponse>(response)
+                        decoded
                             .items
                             .mapNotNull { (id, artwork) -> id.toUUIDOrNull()?.let { it to artwork } }
                             .toMap()
-                    CardArtworks(base, items)
+                    CardArtworks(base, items, decoded.sized)
                 } catch (ex: IllegalArgumentException) {
                     Timber.w(ex, "Unexpected artwork")
                     return false
@@ -158,4 +158,5 @@ private data class LookResponse(
 @Serializable
 private data class ArtResponse(
     val items: Map<String, CardArtwork>,
+    val sized: Boolean = false,
 )

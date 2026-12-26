@@ -1,6 +1,7 @@
 """Run with: python3 -m unittest -v (from this folder)"""
 
 import base64
+import io
 import json
 import os
 import struct
@@ -17,12 +18,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+from PIL import Image
+
 import art
 import common
 import front
 import hidden
 import lists
 import look
+import sizes
 import wanted
 import worker
 
@@ -797,16 +801,72 @@ class ArtTest(CompanionTest):
         items = self.call("GET", "/api/art")[1]["items"]
         self.assertEqual([self.film], list(items))
         self.assertEqual({"p", "t"}, set(items[self.film]))
-        self.assertIn("/t/p/w500/clean.jpg", FakeTmdb.asked)
-        self.assertIn("/t/p/w500/logo.png", FakeTmdb.asked)
+        self.assertIn("/t/p/original/clean.jpg", FakeTmdb.asked)
+        self.assertIn("/t/p/original/logo.png", FakeTmdb.asked)
         # Including the shows that had nothing
         self.assertEqual({}, self.art.waiting)
         # Anyone can load the image
         self.headers = {}
         request = f"http://127.0.0.1:{self.server.server_port}/api/art/file/{items[self.film]['p']['file']}"
         with common.Jellyfin.opener.open(request) as response:
-            self.assertEqual(jpeg(500, 750, b"/t/p/w500/clean.jpg"), response.read())
+            self.assertEqual(jpeg(500, 750, b"/t/p/original/clean.jpg"), response.read())
             self.assertEqual(("image/jpeg", common.FOREVER), (response.headers["Content-Type"], response.headers["Cache-Control"]))
+
+    def test_sizes(self):
+        self.assertTrue(self.call("GET", "/api/art")[1]["sized"])
+
+        def picture(kind, mode, size):
+            file = io.BytesIO()
+            image = Image.effect_noise(size, 90).convert(mode)
+            if mode == "RGBA":
+                image.putpixel((0, 0), (0, 0, 0, 0))
+            image.save(file, kind)
+            return self.art.keep(file.getvalue())["file"]
+
+        photo, title = picture("JPEG", "RGB", (2000, 3000)), picture("PNG", "RGBA", (300, 100))
+        self.headers = {}
+
+        def get(name, width):
+            with common.Jellyfin.opener.open(f"http://127.0.0.1:{self.server.server_port}/api/art/file/{name}/{width}") as response:
+                self.assertEqual(("image/webp", common.FOREVER), (response.headers["Content-Type"], response.headers["Cache-Control"]))
+                with Image.open(io.BytesIO(response.read())) as image:
+                    return image.size, image.mode
+
+        self.assertEqual(((208, 312), "RGB"), get(photo, 208))
+        self.assertEqual(((208, 312), "RGB"), get(photo, 208))
+        # Never bigger than it was
+        self.assertEqual(((300, 100), "RGBA"), get(title, 640))
+        self.assertEqual({f"{photo}-208.webp", f"{title}-640.webp"}, {p.name for p in self.art.sized.iterdir()})
+        for bad in (f"{photo}/200", f"{photo}/9999", f"{photo}/00", f"{'0' * 32}.jpg/208", f"{self.art.keep(jpeg(500, 750))['file']}/208"):
+            self.assertEqual(404, self.call("GET", f"/api/art/file/{bad}")[0], bad)
+        for path in (*self.art.folder.iterdir(), *self.art.sized.iterdir()):
+            os.utime(path, (time.time() - 2 * 24 * 3600,) * 2)
+        self.art.tidy_up()
+        self.assertEqual([], [*self.art.folder.iterdir(), *self.art.sized.iterdir()])
+
+    def test_replaces_smaller_ones(self):
+        self.find_all()
+        FakeTmdb.asked.clear()
+        self.find_all()
+        self.assertEqual([], FakeTmdb.asked)
+        key = next(k for k, v in self.art.found.items() if v.get("picture"))
+        del self.art.found[key]["best"]
+        self.find_all()
+        self.assertIn("/t/p/original/clean.jpg", FakeTmdb.asked)
+        # But not with nothing
+        del self.art.found[key]["best"]
+        before = self.art.found[key]
+        FakeJellyfin.remote = {}
+        self.find_all()
+        self.assertEqual((before["picture"], before["title"]), (self.art.found[key]["picture"], self.art.found[key]["title"]))
+        self.assertEqual({}, self.art.waiting)
+
+    def test_without_pillow(self):
+        with mock.patch.object(sizes, "AVAILABLE", False), mock.patch.object(art, "BEST", {}):
+            self.find_all()
+            self.assertFalse(self.call("GET", "/api/art")[1]["sized"])
+            self.assertIn("/t/p/w780/clean.jpg", FakeTmdb.asked)
+            self.assertEqual(404, self.call("GET", f"/api/art/file/{'0' * 32}.jpg/208")[0])
 
     def test_runs_by_itself(self):
         threading.Thread(target=self.art.run, daemon=True).start()

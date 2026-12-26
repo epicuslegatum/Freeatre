@@ -37,6 +37,8 @@ CONTROLS = [
     ("Title", [
         ("titleSize", "Size", 75, 30, 110, "%"),
         ("titlePosition", "Position", 75, 20, 95, "% down"),
+        ("titleShadow", "Shadow when selected", 85, 0, 100, "%"),
+        ("titleFade", "Fade the ones beside it", 65, 0, 100, "%"),
     ]),
     ("Tags", [
         ("tagSize", "Size", 9, 4, 20, "%"),

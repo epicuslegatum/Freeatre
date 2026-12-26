@@ -186,8 +186,8 @@ function drawLook() {
     }
     stage.querySelectorAll('.card').forEach((node, index) => {
       const column = index % look.columns;
-      place(node, SCREEN.left + column * (size.width + look.spacing), SCREEN.top + Math.floor(index / look.columns) * (size.height + look.spacing));
-      layOut(node, look, size.width, column === 0 ? 1 : column === look.columns - 1 ? -1 : 0);
+      place(node, size.left + column * (size.width + look.spacing), SCREEN.top + Math.floor(index / look.columns) * (size.height + look.spacing));
+      layOut(node, look, size.width);
     });
     pickCard(Math.min(tweak.picked, count - 1));
     view.querySelector('.hint').textContent = {
@@ -205,8 +205,18 @@ function drawLook() {
 }
 
 function cardSize(look) {
-  const width = (SCREEN.width - SCREEN.left - SCREEN.right - look.spacing * (look.columns - 1)) / look.columns;
-  return { width, height: width * look.height / 100 };
+  const room = overhang(look);
+  const width = (SCREEN.width - SCREEN.left - SCREEN.right - look.spacing * (look.columns - 1)) / (look.columns + room * 2);
+  return { width, height: width * look.height / 100, left: SCREEN.left + width * room };
+}
+
+/** How wide a title is before growing, in card widths, so that wide and square ones look about as big as each other */
+const titleWidthOf = (look, ratio) => Math.min(1.04, look.titleSize / 100 * Math.sqrt(ratio / 2), 0.36 * ratio);
+
+/** How far a card or its title can reach past the card's side once it has grown, in card widths */
+function overhang(look) {
+  const title = look.picture === 'poster' ? 0 : titleWidthOf(look, 10) * (1 + look.titleGrow / 100);
+  return Math.max(0, title - 1, look.cardGrow / 100) / 2 + 0.02;
 }
 
 /** Which images a card uses, the same way as PosterCard.kt */
@@ -325,9 +335,8 @@ function frame({ x, y, zoom }, ratio) {
   return { width, height, left, top, least, x: left - (1 - width) / 2, y: top - (PICTURE_HEIGHT - height) / 2, zoom: size };
 }
 
-/** @param edge 1 if it's at the left of the screen, -1 at the right, or 0 */
-function layOut(node, look, width, edge = 0) {
-  node.redo = () => layOut(node, look, width, edge);
+function layOut(node, look, width) {
+  node.redo = () => layOut(node, look, width);
   const height = width * look.height / 100;
   const { picture, title: titleArt } = node.art;
   const image = node.querySelector('.solid img');
@@ -364,8 +373,7 @@ function layOut(node, look, width, edge = 0) {
   if (!title) return;
   const titleImage = title.querySelector('img');
   const ratio = titleImage ? (titleImage.naturalWidth / titleImage.naturalHeight || 2) : 2.4;
-  let titleWidth = Math.min(1.04, look.titleSize / 100 * Math.sqrt(ratio / 2));
-  titleWidth = Math.min(titleWidth, 0.36 * ratio) * width * titleArt.zoom;
+  const titleWidth = titleWidthOf(look, ratio) * width * titleArt.zoom;
   if (!titleImage) {
     // About as big as the TV makes it: one line if that isn't too small
     const tall = titleWidth / ratio;
@@ -374,15 +382,16 @@ function layOut(node, look, width, edge = 0) {
   const across = width * (0.5 + titleArt.x);
   const middle = height * look.titlePosition / 100 + titleArt.y * width;
   const scale = 1 + look.titleGrow / 100;
-  // Keep it on the screen at either end
-  const over = Math.max(0, (titleWidth * scale - width * (1 + look.cardGrow / 100)) / 2);
   setAll(node, {
     'title-width': `${titleWidth}px`,
     'title-height': `${titleWidth / ratio}px`,
     'title-across': `${across}px`,
     'title-middle': `${middle}px`,
     'title-grow': scale,
-    'title-x': `${over * edge + (across - width / 2) * look.cardGrow / 100}px`,
+    'title-blur': `${titleWidth * 0.035}px`,
+    'title-shadow': `color-mix(in srgb, ${look.background} ${look.titleShadow}%, transparent)`,
+    'title-fade': 1 - look.titleFade / 100,
+    'title-x': `${(across - width / 2) * look.cardGrow / 100}px`,
     'title-y': `${(middle - height / 2) * look.cardGrow / 100}px`,
   });
 }
@@ -391,7 +400,11 @@ function pickCard(index) {
   const cards = view.querySelectorAll('.card');
   if (!cards.length) return;
   tweak.picked = Math.max(0, Math.min(cards.length - 1, index));
-  cards.forEach((node, i) => node.classList.toggle('on', i === tweak.picked));
+  const row = (i) => Math.floor(i / tweak.look.columns);
+  cards.forEach((node, i) => {
+    node.classList.toggle('on', i === tweak.picked);
+    node.classList.toggle('beside', Math.abs(i - tweak.picked) === 1 && row(i) === row(tweak.picked));
+  });
   placeStage();
 }
 
@@ -412,10 +425,10 @@ function placeStage() {
   let x = 0;
   let y = 0;
   if (tweak.close) {
-    const { width, height } = cardSize(tweak.look);
+    const { width, height, left } = cardSize(tweak.look);
     const { columns, spacing } = tweak.look;
     const keep = (middle, size) => Math.max(0, Math.min(size - size / zoom, middle - size / zoom / 2));
-    x = keep(SCREEN.left + (tweak.picked % columns) * (width + spacing) + width / 2, SCREEN.width);
+    x = keep(left + (tweak.picked % columns) * (width + spacing) + width / 2, SCREEN.width);
     y = keep(SCREEN.top + Math.floor(tweak.picked / columns) * (height + spacing) + height / 2, SCREEN.height);
   }
   screen.firstChild.style.transform = `scale(${scale}) translate(${-x}px, ${-y}px)`;

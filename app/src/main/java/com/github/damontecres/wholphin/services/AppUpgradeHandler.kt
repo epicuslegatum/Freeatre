@@ -529,6 +529,17 @@ class AppUpgradeHandler
                 }
             }
 
+            if (previous.isEqualOrBefore(Version.fromString("1.1.2-100-g0"))) {
+                appPreferences.updateData {
+                    it.updateAdvancedPreferences {
+                        // The old default, which isn't enough for every card
+                        if (imageDiskCacheSizeBytes == 200 * AppPreference.MEGA_BIT) {
+                            imageDiskCacheSizeBytes = AppPreference.ImageDiskCacheSize.defaultValue * AppPreference.MEGA_BIT
+                        }
+                    }
+                }
+            }
+
             if (previous.isLessThan(Version.fromString("1.2.0-0-g0"))) {
                 // Force a re-save of all users so that the DB contains the encrypted strings
                 serverDao.getServers().flatMap { it.users }.forEach { user ->

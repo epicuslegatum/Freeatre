@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import sizes
 from common import VERSION, ApiError, Raw, check_id
 from look import check_admin
 from wanted import has_files, stable_id
@@ -37,8 +38,11 @@ LINK_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"
 FLUSH = 60
 RETRY = 60
 KEEP_UNUSED = 24 * 3600
-MAX_FILE = 8 * 1024 * 1024
+MAX_FILE = 25 * 1024 * 1024
 OPTIONS = 60
+# What to keep from TMDB, best first. Originals are only worth it if this can make smaller copies of them
+BEST = {"title": "original", "picture": "original", "backdrop": "original"} if sizes.AVAILABLE else {}
+USUAL = {"title": "w500", "picture": "w780", "backdrop": "w1280"}
 
 
 def open_url(opener, url):
@@ -157,6 +161,7 @@ def number(value, low, high):
 class Art:
     def __init__(self, folder=None, tmdb=None, wanted=None):
         self.folder = Path(folder) / "art" if folder else None
+        self.sized = Path(folder) / "art-sized" if folder else None
         self.file = Path(folder) / "art.json" if folder else None
         self.tmdb = tmdb or Tmdb()
         self.wanted = wanted
@@ -223,6 +228,30 @@ class Art:
         except (OSError, TypeError) as ex:
             raise ApiError(404, "That image isn't here") from ex
 
+    def read_sized(self, name, width):
+        """A copy that's this wide, or less if the original is"""
+        if not sizes.AVAILABLE or width not in sizes.WIDTHS:
+            raise ApiError(404, "There aren't any of that size")
+        path = self.folder / name if self.folder else None
+        if not path or not path.exists():
+            raise ApiError(404, "That image isn't here")
+        try:
+            return Raw(sizes.get(self.sized, path, width), "image/webp", forever=True)
+        except (OSError, ValueError, SyntaxError) as ex:
+            print(f"Can't resize {name}: {ex!r}", flush=True)
+            raise ApiError(404, "That image can't be resized") from ex
+
+    def get_from_tmdb(self, path, kind):
+        """The best version that this can use"""
+        if kind in BEST:
+            try:
+                return self.keep(self.tmdb.download(path, BEST[kind]))
+            except ApiError as ex:
+                # Such as if it's enormous
+                if ex.status != 400:
+                    raise
+        return self.keep(self.tmdb.download(path, USUAL[kind]))
+
     def tidy_up(self):
         """Delete images that nothing uses, other than recent ones that someone may be about to choose"""
         if not self.folder or not self.folder.exists():
@@ -237,6 +266,7 @@ class Art:
                     path.unlink()
             except OSError as ex:
                 print(f"Can't delete {path}: {ex!r}", flush=True)
+        sizes.tidy_up(self.sized, self.folder)
 
     # -- Finding things by itself --
 
@@ -244,7 +274,9 @@ class Art:
         """Look for something later, unless that's been done"""
         found = self.found.get(key) or {}
         has_picture = found.get("picture") or time.time() - found.get("checked", 0) < (RECHECK_EMPTY if found.get("empty") else RECHECK)
-        if has_picture and (has_title or "title" in found or found.get("empty")):
+        # From before this kept originals
+        small = BEST and not found.get("best") and (found.get("picture") or found.get("title"))
+        if not small and has_picture and (has_title or "title" in found or found.get("empty")):
             return
         if self.folder and key not in self.waiting:
             # Asks as whoever this was for, which is only kept in memory
@@ -254,15 +286,19 @@ class Art:
     def look_for(self, key, jellyfin, identity, has_title):
         options = self.tmdb.options(jellyfin, identity)
         found = {"checked": int(time.time()), "picture": None}
+        old = self.found.get(key) or {}
+        if BEST:
+            found["best"] = True
         if not any(options.values()):
-            found["empty"] = True
+            # Something is better than nothing, if there was something last time
+            found = {**old, **found, "picture": old["picture"]} if old.get("picture") else {**found, "empty": True}
             with self.lock:
                 self.found[key] = found
             return
         if options["clean"]:
-            found["picture"] = self.keep(self.tmdb.download(options["clean"][0]["path"], "w500"))
+            found["picture"] = self.get_from_tmdb(options["clean"][0]["path"], "picture")
         if not has_title:
-            found["title"] = self.keep(self.tmdb.download(options["titles"][0]["path"], "w500")) if options["titles"] else None
+            found["title"] = self.get_from_tmdb(options["titles"][0]["path"], "title") if options["titles"] else None
         with self.lock:
             self.found[key] = found
 
@@ -354,7 +390,7 @@ class Art:
                 result[identity] = self.entry(key)
             for identity, key in missing:
                 result[identity] = self.entry(key)
-        return {"version": version, "items": {k: v for k, v in result.items() if v}}
+        return {"version": version, "sized": sizes.AVAILABLE, "items": {k: v for k, v in result.items() if v}}
 
     # -- The web page --
 
@@ -413,16 +449,16 @@ class Art:
 
     def from_jellyfin(self, jellyfin, identity, kind):
         # Jellyfin converts it if it was something else
-        query = {"format": "Png", "maxWidth": 780} if kind == "Logo" else {"format": "Jpg", "maxWidth": 780, "quality": 90}
+        query = {"format": "Png", "maxWidth": 2000} if kind == "Logo" else {"format": "Jpg", "maxWidth": 2000, "quality": 95}
         return self.keep(jellyfin.download(f"/Items/{identity}/Images/{kind}", query)[0])
 
     def fetch(self, jellyfin, body):
         """Get one of TMDB's images, ready to be chosen"""
         check_admin(jellyfin)
-        size = {"title": "w500", "picture": "w780", "backdrop": "w1280"}.get(body.get("kind"))
-        if not size:
+        kind = body.get("kind")
+        if kind not in USUAL:
             raise ApiError(400, "Say what it's for")
-        return self.keep(self.tmdb.download(str(body.get("path")), size))
+        return self.get_from_tmdb(str(body.get("path")), kind)
 
     def link(self, jellyfin, body):
         """The image at an address, for the page to convert and send back"""

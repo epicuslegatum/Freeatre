@@ -7,9 +7,9 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
 
-VERSION = "0.6"
+VERSION = "0.7"
 MAX_BODY = 2 * 1024 * 1024
-MAX_UPLOAD = 12 * 1024 * 1024
+MAX_UPLOAD = 30 * 1024 * 1024
 
 FOREVER = "public, max-age=31536000, immutable"
 

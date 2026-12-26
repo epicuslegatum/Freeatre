@@ -37,6 +37,7 @@ import com.github.damontecres.wholphin.data.filter.DefaultFilterOptions
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.ItemFilterBy
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.CardArtworks
 import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
@@ -52,6 +53,7 @@ import com.github.damontecres.wholphin.services.CardLookService
 import com.github.damontecres.wholphin.services.CompanionService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.FilterOptionCache
+import com.github.damontecres.wholphin.services.ImagePreloader
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -64,7 +66,10 @@ import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.cards.GridCard
 import com.github.damontecres.wholphin.ui.cards.LocalCardArtworks
+import com.github.damontecres.wholphin.ui.cards.LocalPosterGrid
 import com.github.damontecres.wholphin.ui.cards.PosterCard
+import com.github.damontecres.wholphin.ui.cards.PosterGrid
+import com.github.damontecres.wholphin.ui.cards.allUrls
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.data.letterPosition
 import com.github.damontecres.wholphin.ui.detail.GridItemDetails
@@ -100,6 +105,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -126,6 +132,7 @@ import org.jellyfin.sdk.model.serializer.toUUID
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 
 @HiltViewModel(assistedFactory = CollectionFolderViewModel.Factory::class)
 class CollectionFolderViewModel
@@ -149,6 +156,7 @@ class CollectionFolderViewModel
         private val companionService: CompanionService,
         private val pageCache: PageCache,
         private val cardLookService: CardLookService,
+        private val imagePreloader: ImagePreloader,
         @Assisted val itemId: String,
         @Assisted initialSortAndDirection: SortAndDirection?,
         @Assisted("recursive") private val recursive: Boolean,
@@ -812,6 +820,16 @@ class CollectionFolderViewModel
         /** How cards look, if this page follows that */
         val look = cardLookService.look
         val artwork = cardLookService.artwork
+
+        /**
+         * Get images onto the TV before they're scrolled to
+         */
+        suspend fun prepareImages(
+            artworks: CardArtworks,
+            look: CardLook,
+            cardWidth: Int,
+        ) = imagePreloader.prepare(artworks.allUrls(look, cardWidth))
+
         private val followsLook = defaultViewOptions == ViewOptionsLibrary
         private var lookJob: Job? = null
 
@@ -1000,7 +1018,15 @@ fun CollectionFolderView(
             viewModel.release()
         }
     }
-    CompositionLocalProvider(LocalCardArtworks provides artwork) {
+    val grid = remember { PosterGrid() }
+    LaunchedEffect(artwork, look, grid.cardWidth) {
+        if (artwork.sized && grid.cardWidth > 0) {
+            // After what's on screen, and not for every change while someone is trying out looks
+            delay(10.seconds)
+            viewModel.prepareImages(artwork, look, grid.cardWidth)
+        }
+    }
+    CompositionLocalProvider(LocalCardArtworks provides artwork, LocalPosterGrid provides grid) {
         CollectionFolderViewContent(
             preferences = preferences,
             state = state,
@@ -1087,12 +1113,7 @@ fun CollectionFolderViewContent(
                 widthPx = widthPx,
                 onClick = onClick,
                 onLongClick = onLongClick,
-                edge =
-                    when (index % look.columns) {
-                        0 -> 1
-                        look.columns - 1 -> -1
-                        else -> 0
-                    },
+                index = index,
                 modifier = mod,
             )
         } else {

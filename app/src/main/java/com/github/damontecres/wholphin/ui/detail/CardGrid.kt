@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -98,6 +98,8 @@ data class GridItemDetails<T : CardGridItem>(
 
 /**
  * Shows a vertical grid of [CardGridItem]s
+ *
+ * @param overhang how much space to leave at either end, as a part of a card's width
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -117,6 +119,7 @@ fun <T : CardGridItem> CardGrid(
     columns: Int = 6,
     spacing: Dp = 16.dp,
     bringIntoViewSpec: BringIntoViewSpec = LocalBringIntoViewSpec.current,
+    overhang: Float = 0f,
 ) {
     val startPosition =
         remember(initialPosition, pager.size) {
@@ -310,18 +313,20 @@ fun <T : CardGridItem> CardGrid(
                 )
             }
             val density = LocalDensity.current
-            var cardWidthPx by rememberSaveable { mutableIntStateOf(0) }
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier.weight(1f),
             ) {
+                val spacingPx = with(density) { spacing.toPx() }
+                val cardWidthPx = ceil((constraints.maxWidth - (spacingPx * (columns - 1))) / (columns + overhang * 2)).toInt()
+                val sidePadding = with(density) { (cardWidthPx * overhang).toDp() }
                 CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
                         verticalArrangement = Arrangement.spacedBy(spacing),
                         state = gridState,
-                        contentPadding = PaddingValues(vertical = 16.dp),
+                        contentPadding = PaddingValues(vertical = 16.dp, horizontal = sidePadding),
                         modifier =
                             Modifier
                                 .fillMaxSize()
@@ -333,13 +338,6 @@ fun <T : CardGridItem> CardGrid(
                                             focusedIndex = startPosition
                                         }
                                     }
-                                }.onLayoutRectChanged(0, 0) {
-                                    val width = it.width
-                                    val spacingPx = with(density) { spacing.toPx() }
-                                    val cardWidth =
-                                        ceil((width - (spacingPx * (columns - 1))) / columns)
-                                    cardWidthPx = cardWidth.toInt()
-//                                    Timber.v("cardWidthPx=%s", cardWidthPx)
                                 },
                     ) {
                         items(pager.size) { index ->

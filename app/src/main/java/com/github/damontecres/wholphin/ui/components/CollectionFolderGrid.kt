@@ -39,6 +39,7 @@ import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.cards.GridCard
+import com.github.damontecres.wholphin.ui.cards.overhang
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.detail.CardGrid
 import com.github.damontecres.wholphin.ui.detail.GridItemDetails
@@ -103,6 +104,7 @@ fun CollectionFolderViewScope.CollectionFolderGrid(
                 },
                 columns = look?.columns ?: viewOptions.columns,
                 spacing = spacing,
+                overhang = look?.overhang ?: 0f,
                 bringIntoViewSpec =
                     remember(viewOptions, density, spacing) {
                         val spacingPx = with(density) { spacing.toPx() }

@@ -33,9 +33,15 @@ main.wide { max-width: 110rem; }
 
 .title { position: absolute; left: var(--title-across); top: var(--title-middle); width: var(--title-width); height: var(--title-height); margin: calc(var(--title-height) / -2) 0 0 calc(var(--title-width) / -2); transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease); pointer-events: none; }
 .on .title { transform: translate(var(--title-x), var(--title-y)) scale(var(--title-grow)); }
+.beside .title { opacity: var(--title-fade); }
+.beside.missing .title { opacity: calc(var(--title-fade) * .5); }
+/* Twice, since one is too faint to separate it from a bright picture */
+.on .title img { filter: drop-shadow(0 0 var(--title-blur) var(--title-shadow)) drop-shadow(0 0 var(--title-blur) var(--title-shadow)); }
+.on .title.words { text-shadow: 0 0 var(--title-blur) var(--title-shadow), 0 0 calc(var(--title-blur) * 2) var(--title-shadow); }
 .title img { display: block; width: 100%; height: 100%; }
 .title img:not([src]) { visibility: hidden; }
 .title img.dark { filter: brightness(0) invert(1); }
+.on .title img.dark { filter: brightness(0) invert(1) drop-shadow(0 0 var(--title-blur) var(--title-shadow)) drop-shadow(0 0 var(--title-blur) var(--title-shadow)); }
 .words { display: flex; align-items: center; justify-content: center; text-align: center; font: var(--words) / 1 "Freeatre Title", sans-serif; text-transform: uppercase; color: #fff; }
 
 .controls { min-width: 0; }
