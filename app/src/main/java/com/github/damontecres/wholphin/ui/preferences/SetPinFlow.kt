@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.preferences
 
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ fun SetPinFlow(
     onAddPin: (String) -> Unit,
     onRemovePin: () -> Unit,
     onDismissRequest: () -> Unit,
+    @StringRes title: Int = R.string.enter_pin,
 ) {
     val context = LocalContext.current
     var flowState by
@@ -59,7 +61,7 @@ fun SetPinFlow(
 
                 PinFlowState.ENTER_PIN -> {
                     PinEntryCreate(
-                        title = R.string.enter_pin,
+                        title = title,
                         onTextChange = {},
                         onConfirm = {
                             if (it.length >= 4) {

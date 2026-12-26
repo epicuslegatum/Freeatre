@@ -24,6 +24,16 @@ Something that isn't in Jellyfin yet goes in the library that has most of what's
 
 Each person can turn all of it off in the TV app's settings or on the web page, where Jellyfin administrators can also choose for everyone else.
 
+## Hiding things
+
+Hold select on a film, show or collection on the TV to hide it, for yourself or for everyone. Hiding for everyone needs a PIN, and so does seeing or undoing what's hidden (Settings > Hidden on the TV). Administrators can change the PIN and undo anything on the web page.
+
+It's kept as tags in Jellyfin: `hidden` for everyone, or `hidden-<name>` for one person, such as `hidden-sam`. Tags added in Jellyfin work too, within a few minutes. To undo it, use the TV or the web page rather than removing the tag, because lost tags are put back.
+
+Only administrators can change tags, so when anyone else hides something it works straight away but its tag is added the next time an administrator uses Freeatre.
+
+This only hides things in Freeatre. For other Jellyfin apps, also block the tag for that person in Jellyfin's dashboard, under Parental control.
+
 ## To update
 
 ```

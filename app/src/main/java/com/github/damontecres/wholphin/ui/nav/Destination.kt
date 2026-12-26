@@ -158,6 +158,10 @@ sealed class Destination(
     @Serializable
     data object Favorites : Destination(false)
 
+    /** Everything the user has hidden, after entering the PIN */
+    @Serializable
+    data object Hidden : Destination(false)
+
     @Serializable
     data object Discover : Destination(false)
 

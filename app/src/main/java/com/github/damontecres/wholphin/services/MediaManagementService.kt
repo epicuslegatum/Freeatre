@@ -46,6 +46,11 @@ class MediaManagementService
          */
         val deletedItemFlow: SharedFlow<DeletedItem> = _deletedItemFlow
 
+        /**
+         * Something is no longer in lists for another reason, such as being hidden
+         */
+        suspend fun reportRemoved(item: BaseItem) = _deletedItemFlow.emit(DeletedItem(item))
+
         suspend fun canDelete(item: BaseItem): Boolean {
             val appPreferences = userPreferencesService.getCurrent().appPreferences
             return canDelete(item, appPreferences)

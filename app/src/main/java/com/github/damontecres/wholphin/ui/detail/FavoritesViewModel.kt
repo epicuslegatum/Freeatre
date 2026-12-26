@@ -551,6 +551,13 @@ class FavoritesViewModel
                 appPreferences: AppPreferences,
             ): Boolean = mediaManagementService.canDelete(item, appPreferences)
 
+            override fun afterHide(
+                index: Int,
+                item: BaseItem,
+            ) {
+                viewModelScope.launchDefault { refreshAfterDelete(type, index, item) }
+            }
+
             override fun deleteItem(
                 index: Int,
                 item: BaseItem,

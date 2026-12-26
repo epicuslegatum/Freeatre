@@ -100,3 +100,12 @@ dialog .bar { justify-content: flex-end; margin-top: 1rem; }
 
 #toast { position: fixed; inset: auto auto 6.5rem 50%; margin: 0; border: 0; translate: -50%; background: var(--ticket); color: var(--velvet); padding: .625rem 1rem; border-radius: .375rem; width: max-content; max-width: calc(100vw - 2rem); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Hidden */
+.hiddens { list-style: none; margin: 1.5rem 0; padding: 0; }
+.hiddens li { display: flex; align-items: center; gap: 1rem; min-height: 4rem; border-top: 1px solid var(--fold); }
+.hiddens li:last-child { border-bottom: 1px solid var(--fold); }
+.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pin { text-align: center; letter-spacing: .25rem; min-height: 1.5rem; margin: 1rem 0; }
+.arrows { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.arrows button { justify-content: center; font-size: 1.25rem; }

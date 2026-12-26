@@ -384,6 +384,8 @@ class CollectionViewModel
             navigationManager.navigateTo(destination)
         }
 
+        fun goBack() = navigationManager.goBack()
+
         fun setWatched(
             itemId: UUID,
             played: Boolean,

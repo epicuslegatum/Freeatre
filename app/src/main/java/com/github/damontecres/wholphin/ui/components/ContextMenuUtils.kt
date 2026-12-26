@@ -92,6 +92,7 @@ class ContextMenuUtils(
                         },
                         onClickAddToQueue = playlistViewModel::addToQueue,
                         onClickPlayMusic = playlistViewModel::playMusic,
+                        onHidden = { provider.afterHide(position, it) },
                     )
                 }
             val contextMenu =
@@ -147,6 +148,14 @@ interface ContextMenuProvider {
     ): Boolean
 
     fun deleteItem(
+        index: Int,
+        item: BaseItem,
+    )
+
+    /**
+     * The item, or the show it's from, was just hidden
+     */
+    fun afterHide(
         index: Int,
         item: BaseItem,
     )

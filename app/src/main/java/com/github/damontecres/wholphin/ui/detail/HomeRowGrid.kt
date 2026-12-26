@@ -34,6 +34,7 @@ import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.withoutHidden
 import com.github.damontecres.wholphin.ui.cards.GridCard
 import com.github.damontecres.wholphin.ui.components.ContextMenuProvider
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.model.api.CollectionType
 import timber.log.Timber
 import java.util.UUID
@@ -204,6 +206,25 @@ class HomeRowGridViewModel
             item: BaseItem,
             appPreferences: AppPreferences,
         ): Boolean = mediaManagementService.canDelete(item, appPreferences)
+
+        override fun afterHide(
+            index: Int,
+            item: BaseItem,
+        ) {
+            viewModelScope.launchDefault {
+                try {
+                    val row = state.value.loading as? HomeRowLoadingState.Success ?: return@launchDefault
+                    val pager = row.items as? ApiRequestPager<*>
+                    if (pager != null) {
+                        pager.refreshPagesAfter(index)
+                    } else {
+                        _state.update { it.copy(loading = row.copy(items = row.items.withoutHidden(item))) }
+                    }
+                } catch (ex: ApiClientException) {
+                    Timber.e(ex, "Error refreshing after hiding %s", item.id)
+                }
+            }
+        }
 
         override fun deleteItem(
             index: Int,

@@ -7,7 +7,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
 
-VERSION = "0.5"
+VERSION = "0.6"
 MAX_BODY = 2 * 1024 * 1024
 MAX_UPLOAD = 12 * 1024 * 1024
 

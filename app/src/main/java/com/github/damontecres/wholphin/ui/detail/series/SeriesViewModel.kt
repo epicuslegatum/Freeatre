@@ -591,6 +591,8 @@ class SeriesViewModel
             navigationManager.navigateTo(destination)
         }
 
+        fun goBack() = navigationManager.goBack()
+
         private var chosenStreamsJob: Job? = null
 
         fun lookUpChosenTracks(

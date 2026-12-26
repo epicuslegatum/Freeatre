@@ -20,6 +20,7 @@ from unittest import mock
 import art
 import common
 import front
+import hidden
 import lists
 import look
 import wanted
@@ -60,12 +61,12 @@ class FakeJellyfin(BaseHTTPRequestHandler):
     USER, PLAYLIST, SONGS = new_id(1), new_id(2), new_id(3)
     OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     other_prefs = {}
-    remote = {}
+    remote, posted = {}, []
     image = b"RIFF\x00\xff"
 
     @classmethod
     def reset(cls):
-        cls.policy, cls.sees, cls.TV = {}, None, new_id(4)
+        cls.policy, cls.sees, cls.TV, cls.posted = {}, None, new_id(4), []
         cls.library, cls.prefs = {}, {"CustomPrefs": {"other": "kept"}, "SortBy": "SortName"}
         cls.playlists = {cls.PLAYLIST: ["Buffyverse", []], cls.SONGS: ["Songs", []]}
         shows = [
@@ -133,6 +134,12 @@ class FakeJellyfin(BaseHTTPRequestHandler):
         if path == f"/Items/{self.TV}":
             return self.reply(200, {"Id": self.TV, "CollectionType": "tvshows"})
         if parts[0] == "Items" and len(parts) == 2 and parts[1] in self.library:
+            if self.command == "POST":
+                if not self.policy.get("IsAdministrator"):
+                    return self.reply(403)
+                self.library[parts[1]] = {**self.library[parts[1]], **body}
+                self.posted.append(body)
+                return self.reply(204)
             return self.reply(200, self.library[parts[1]])
         if parts[0] == "Items" and parts[2:3] == ["RemoteImages"]:
             assert query == {"providerName": "TheMovieDb"}
@@ -606,6 +613,138 @@ class LookTest(CompanionTest):
             self.assertEqual(("image/webp", FakeJellyfin.image), (response.headers["Content-Type"], response.read()))
         self.assertEqual(502, self.call("GET", f"/api/look/image/{new_id(500)}/Primary")[0])
         self.assertEqual(404, self.call("GET", f"/api/look/image/{new_id(500)}/Other")[0])
+
+
+class HiddenTest(CompanionTest):
+    FILM, BUFFY = new_id(500), new_id(100)
+
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.addCleanup(setattr, worker.WorkerHandler, "hidden", worker.WorkerHandler.hidden)
+        self.restart()
+
+    def restart(self):
+        self.hidden = worker.WorkerHandler.hidden = hidden.Hidden(self.folder.name)
+
+    def admin(self, yes=True):
+        FakeJellyfin.policy = {"IsAdministrator": yes}
+
+    def set_pin(self):
+        self.admin()
+        self.assertEqual(200, self.call("PUT", "/api/hidden/pin", {"pin": "UDLR"})[0])
+        self.admin(False)
+
+    def ids(self):
+        self.hidden.libraries.clear()
+        return set(self.call("GET", "/api/hidden")[1]["items"])
+
+    def write(self):
+        self.call("GET", "/api/hidden")
+        self.hidden.write_all()
+
+    def tags(self, identity):
+        return FakeJellyfin.library[identity].get("Tags")
+
+    def test_hide_for_me(self):
+        self.assertEqual(200, self.call("POST", "/api/hidden/hide", {"id": self.FILM})[0])
+        self.assertEqual({"items": {self.FILM: "Movie"}, "pin": False, "admin": False}, self.call("GET", "/api/hidden")[1])
+        self.restart()
+        self.assertEqual({self.FILM}, self.ids())
+        # Tagged once an administrator turns up, without touching the rest
+        self.write()
+        self.assertIsNone(self.tags(self.FILM))
+        self.admin()
+        self.write()
+        self.assertEqual(["hidden-ry"], self.tags(self.FILM))
+        self.assertNotIn("ProviderIds", FakeJellyfin.posted[0])
+        self.write()
+        self.assertEqual(1, len(FakeJellyfin.posted))
+
+    def test_hide_for_everyone_needs_the_pin(self):
+        body = {"id": self.BUFFY, "everyone": True}
+        self.assertEqual(409, self.call("POST", "/api/hidden/hide", body)[0])
+        self.set_pin()
+        self.assertEqual(403, self.call("POST", "/api/hidden/hide", body)[0])
+        self.assertEqual(403, self.call("POST", "/api/hidden/hide", {**body, "pin": "UUUU"})[0])
+        self.assertEqual(set(), self.ids())
+        self.assertEqual(200, self.call("POST", "/api/hidden/hide", {**body, "pin": "UDLR"})[0])
+        self.assertEqual({self.BUFFY}, self.ids())
+        self.assertEqual([{"id": self.BUFFY, "everyone": True}], self.call("POST", "/api/hidden/unlock", {"pin": "UDLR"})[1])
+        self.admin()
+        self.write()
+        self.assertEqual(["hidden"], self.tags(self.BUFFY))
+
+    def test_show_again(self):
+        self.set_pin()
+        FakeJellyfin.library[self.FILM]["Tags"] = ["space", "Hidden", "hidden-kid"]
+        self.assertEqual({self.FILM}, self.ids())
+        self.assertEqual(403, self.call("POST", "/api/hidden/show", {"id": self.FILM, "pin": "no"})[0])
+        self.assertEqual(200, self.call("POST", "/api/hidden/show", {"id": self.FILM, "pin": "UDLR"})[0])
+        # Even while the tag is still there
+        self.assertEqual(set(), self.ids())
+        self.restart()
+        self.assertEqual(set(), self.ids())
+        self.admin()
+        self.write()
+        self.assertEqual(["space", "hidden-kid"], self.tags(self.FILM))
+        self.assertEqual(set(), self.ids())
+        self.assertEqual({}, self.hidden.undo)
+        # So a new tag counts
+        FakeJellyfin.library[self.FILM]["Tags"] = ["hidden"]
+        self.assertEqual({self.FILM}, self.ids())
+
+    def test_puts_back_lost_tags(self):
+        FakeJellyfin.library[self.FILM]["Tags"] = ["hidden", "hidden-kid"]
+        self.assertEqual({self.FILM}, self.ids())
+        # Such as after being replaced by a better copy
+        old = FakeJellyfin.library.pop(self.FILM)
+        new = new_id(501)
+        FakeJellyfin.library[new] = {**old, "Id": new, "Tags": []}
+        self.assertEqual({new}, self.ids())
+        self.admin()
+        self.write()
+        self.assertEqual(["hidden"], self.tags(new))
+
+    def test_only_for_that_person(self):
+        FakeJellyfin.library[self.FILM]["Tags"] = ["hidden-kid"]
+        self.assertEqual(set(), self.ids())
+        self.assertEqual(403, self.call("GET", "/api/hidden/all")[0])
+        self.assertEqual(403, self.call("POST", "/api/hidden/show-all", {"id": self.FILM})[0])
+        self.admin()
+        self.assertEqual([{"id": self.FILM, "name": "Serenity", "who": ["kid"]}], self.call("GET", "/api/hidden/all")[1]["items"])
+        self.assertEqual(200, self.call("POST", "/api/hidden/show-all", {"id": self.FILM})[0])
+        self.hidden.write_all()
+        self.assertEqual([], self.tags(self.FILM))
+        self.assertEqual([], self.call("GET", "/api/hidden/all")[1]["items"])
+
+    def test_pin(self):
+        self.assertEqual(403, self.call("PUT", "/api/hidden/pin", {"pin": "1234"})[0])
+        self.set_pin()
+        self.admin()
+        for bad in ("123", "", "abcd", 1234, None):
+            self.assertEqual(400, self.call("PUT", "/api/hidden/pin", {"pin": bad, "replace": True})[0])
+        self.assertEqual(409, self.call("PUT", "/api/hidden/pin", {"pin": "1234"})[0])
+        self.assertEqual(200, self.call("PUT", "/api/hidden/pin", {"pin": "1234", "replace": True})[0])
+        self.restart()
+        self.assertEqual(200, self.call("POST", "/api/hidden/unlock", {"pin": "1234"})[0])
+        self.assertEqual([403] * 5 + [429] * 2, [self.call("POST", "/api/hidden/unlock", {"pin": "0000"})[0] for _ in range(7)])
+        # The right one has to wait too
+        self.assertEqual(429, self.call("POST", "/api/hidden/unlock", {"pin": "1234"})[0])
+
+    def test_wrong_things(self):
+        episode = new_id(102)
+        self.assertEqual(400, self.call("POST", "/api/hidden/hide", {"id": episode})[0])
+        self.assertEqual(400, self.call("POST", "/api/hidden/hide", {"id": "../x"})[0])
+        self.assertEqual(404, self.call("POST", "/api/hidden/hide", {"id": new_id(9999)})[0])
+        self.headers["X-Freeatre-Token"] = "bad"
+        self.assertEqual(401, self.call("GET", "/api/hidden")[0])
+
+    def test_unreadable_record(self):
+        Path(self.folder.name, "hidden.json").write_text("{")
+        self.restart()
+        self.assertEqual(500, self.call("GET", "/api/hidden")[0])
 
 
 class ArtTest(CompanionTest):

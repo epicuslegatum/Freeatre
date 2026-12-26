@@ -67,7 +67,7 @@ chmod 600 "$settings"
 id freeatre &> /dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin freeatre
 
 install -d "$target/web"
-install -m 644 "$here"/{art,common,front,lists,look,wanted,worker}.py "$target/"
+install -m 644 "$here"/{art,common,front,hidden,lists,look,wanted,worker}.py "$target/"
 install -m 644 "$here"/web/* "$target/web/"
 
 sandbox="User=freeatre

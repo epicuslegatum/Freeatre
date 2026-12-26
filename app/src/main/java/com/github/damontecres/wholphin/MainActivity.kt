@@ -25,8 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.core.DataStore
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -39,6 +41,7 @@ import com.github.damontecres.wholphin.services.AppUpgradeHandler
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.DatePlayedInvalidationService
 import com.github.damontecres.wholphin.services.DeviceProfileService
+import com.github.damontecres.wholphin.services.HiddenService
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.IntentResult
 import com.github.damontecres.wholphin.services.IntentService
@@ -153,6 +156,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var intentService: IntentService
 
+    @Inject
+    lateinit var hiddenService: HiddenService
+
     private var signInAuto = true
     private var playerBackend: PlayerBackend? = null
 
@@ -210,6 +216,10 @@ class MainActivity : AppCompatActivity() {
             }.catch { ex ->
                 Timber.e(ex, "Error with settings flag secure")
             }.launchIn(lifecycleScope)
+
+        lifecycleScope.launchDefault {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { hiddenService.follow() }
+        }
 
         screensaverService.keepScreenOn
             .onEach { keepScreenOn ->

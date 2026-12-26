@@ -26,6 +26,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.preferences.PlayerBackend
+import com.github.damontecres.wholphin.services.hideableId
 import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.util.supportedPlayableTypes
@@ -98,6 +99,8 @@ data class ContextMenuActions(
     val onClickAddToQueue: (BaseItem) -> Unit = {},
     val onClickPlayMusic: ((BaseItem) -> Unit)? = null,
     val onRemoveFromPlaylist: (Int, UUID) -> Unit = { _, _ -> },
+    /** After hiding it. Null if it can't be hidden from here. */
+    val onHidden: ((BaseItem) -> Unit)? = null,
 )
 
 data class PersonContextActions(
@@ -201,6 +204,7 @@ fun ContextMenu(
     var chooseVersion by remember { mutableStateOf<DialogParams?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showPlayWithDialog by remember { mutableStateOf(false) }
+    var showHideDialog by remember { mutableStateOf(false) }
 
     val dialogItems =
         remember(resources, item, chosenStreams) {
@@ -269,6 +273,7 @@ fun ContextMenu(
                 },
                 onClickDelete = { showDeleteDialog = true },
                 onClickPlayWith = { showPlayWithDialog = true },
+                onClickHide = { showHideDialog = true },
             )
         }
     DialogPopup(
@@ -301,6 +306,16 @@ fun ContextMenu(
                 onDismissRequest.invoke()
             },
             elevation = 3.dp,
+        )
+    }
+    if (showHideDialog) {
+        HideDialog(
+            item = item,
+            onHidden = {
+                actions.onHidden?.invoke(item)
+                onDismissRequest.invoke()
+            },
+            onDismissRequest = { showHideDialog = false },
         )
     }
     if (showPlayWithDialog) {
@@ -347,6 +362,7 @@ internal fun buildContextMenuItems(
     onClearChosenStreams: () -> Unit,
     onClickDelete: () -> Unit,
     onClickPlayWith: () -> Unit,
+    onClickHide: () -> Unit = {},
 ): List<DialogItem> =
     buildList {
         // Set if the item is the next one in a watch order, so that playing it carries on through the list
@@ -521,6 +537,16 @@ internal fun buildContextMenuItems(
                 actions.onClickAddPlaylist.invoke(item.id)
             },
         )
+        if (actions.onHidden != null && item.hideableId != null) {
+            add(
+                DialogItem(
+                    text = if (item.hideableId == item.id) R.string.hide else R.string.hide_show,
+                    iconStringRes = R.string.fa_eye_slash,
+                    dismissOnClick = false,
+                    onClick = onClickHide,
+                ),
+            )
+        }
         if (contextMenu.canDelete) {
             add(
                 DialogItem(

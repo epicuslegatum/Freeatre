@@ -21,6 +21,7 @@ import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.withoutHidden
 import com.github.damontecres.wholphin.ui.ProgramItemFields
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.components.ContextMenuProvider
@@ -368,6 +369,15 @@ class SearchViewModel
             item: BaseItem,
             appPreferences: AppPreferences,
         ): Boolean = mediaManagementService.canDelete(item, appPreferences)
+
+        override fun afterHide(
+            index: Int,
+            item: BaseItem,
+        ) {
+            fun SearchResult.withoutHidden() = if (this is SearchResult.Success) SearchResult.Success(items.withoutHidden(item)) else this
+            _state.update { it.copy(combinedResults = it.combinedResults.withoutHidden()) }
+            state.value.results.apply { keys.toList().forEach { type -> get(type)?.let { put(type, it.withoutHidden()) } } }
+        }
 
         override fun deleteItem(
             index: Int,

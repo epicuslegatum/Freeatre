@@ -121,6 +121,7 @@ fun MovieDetails(
                 },
                 onShowOverview = { overviewDialog = ItemDetailsDialogInfo(it) },
                 onClearChosenStreams = { viewModel.clearChosenStreams(it) },
+                onHidden = { if (it.id == destination.itemId) viewModel.goBack() },
             )
         }
 

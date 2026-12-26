@@ -104,6 +104,11 @@ class PageCache
             }
         }
 
+        suspend fun clear() {
+            memory.evictAll()
+            onDisk { folder.listFiles().orEmpty().forEach { it.delete() } }
+        }
+
         private suspend fun <R> onDisk(block: () -> R): R? =
             withContext(WholphinDispatchers.IO) {
                 mutex.withLock {

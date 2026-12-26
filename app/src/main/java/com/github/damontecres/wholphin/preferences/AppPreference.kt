@@ -681,6 +681,13 @@ sealed interface AppPreference<Pref, T> {
                 destination = Destination.Settings(PreferenceScreenOption.ADVANCED),
             )
 
+        val Hidden =
+            AppDestinationPreference<AppPreferences>(
+                title = R.string.hidden_title,
+                destination = Destination.Hidden,
+                summary = R.string.hidden_summary,
+            )
+
         val UserProfileSettings =
             AppDestinationPreference<AppPreferences>(
                 title = R.string.override_user_profile_settings,
@@ -1272,6 +1279,7 @@ val basicPreferences =
                 listOf(
                     AppPreference.ProtectProfilePreference,
                     AppPreference.CustomizeHome,
+                    AppPreference.Hidden,
                     AppPreference.ShowWanted,
                     AppPreference.UserPinnedNavDrawerItems,
                     AppPreference.UserInterfaceLanguage,

@@ -19,9 +19,10 @@ function lookLinks() {
   const link = (hash, name, about) => el('li', {}, el('button', { onclick: () => { location.hash = hash; } },
     el('strong', {}, name), el('span', { className: 'quiet' }, about)));
   api('GET', 'look/edit').then(() => {
-    section.append(el('h2', {}, 'Cards on the TV'), el('ul', { className: 'lists' },
+    section.append(el('h2', {}, 'On the TV'), el('ul', { className: 'lists' },
       link('look', 'Look and feel', 'Sizes, colours and movement'),
-      link('images', 'Images', 'Pictures and titles for each film and show')));
+      link('images', 'Images', 'Pictures and titles for each film and show'),
+      link('hidden', 'Hidden', 'What’s hidden and who from, and the PIN')));
     section.hidden = false;
   }, () => { /* Only for administrators */ });
   return section;

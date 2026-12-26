@@ -880,6 +880,17 @@
     <string name="wanted_show">Upcoming and missing</string>
     <string name="wanted_show_on">Shown as faded cards</string>
     <string name="wanted_show_off">Hidden</string>
+    <string name="hide_show">Hide show</string>
+    <string name="hide_for_me">For me</string>
+    <string name="hide_for_everyone">For everyone</string>
+    <string name="hide_done">Hidden. Find it again in Settings > Hidden</string>
+    <string name="hide_create_pin">Choose a PIN for hidden things</string>
+    <string name="hide_no_pin">A Jellyfin administrator needs to set a PIN first</string>
+    <string name="hidden_title">Hidden</string>
+    <string name="hidden_summary">See or show again what you\'ve hidden. Needs the PIN</string>
+    <string name="hidden_empty">Nothing is hidden</string>
+    <string name="hidden_show_again">Show again</string>
+    <string name="hidden_show_again_everyone">Show again for everyone</string>
     <string name="companion_outdated">Needs the latest companion</string>
     <string name="companion_restart">Restart companion</string>
     <string name="companion_waiting">Checking…</string>

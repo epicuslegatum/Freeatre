@@ -835,6 +835,13 @@ class CollectionFolderViewModel
             }
         }
 
+        override fun afterHide(
+            index: Int,
+            item: BaseItem,
+        ) {
+            // Already done, by watching deletedItemFlow
+        }
+
         override fun deleteItem(
             index: Int,
             item: BaseItem,

@@ -14,6 +14,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import art
+import hidden
 import lists
 import look
 from common import ApiError, Handler, as_user
@@ -39,6 +40,7 @@ class WorkerHandler(Handler):
     wanted = Wanted(Arr("Sonarr", "", ""), Arr("Radarr", "", ""))
     looks = look.Looks()
     art = art.Art(wanted=wanted)
+    hidden = hidden.Hidden()
 
     def route(self):
         body = self.read_body()
@@ -59,6 +61,13 @@ class WorkerHandler(Handler):
             ("POST", "/api/art/fetch"): lambda: self.art.fetch(jellyfin, body),
             ("POST", "/api/art/link"): lambda: self.art.link(jellyfin, body),
             ("POST", "/api/art/upload"): lambda: self.art.upload(jellyfin, body),
+            ("GET", "/api/hidden"): lambda: self.hidden.for_tv(jellyfin),
+            ("GET", "/api/hidden/all"): lambda: self.hidden.for_page(jellyfin),
+            ("POST", "/api/hidden/hide"): lambda: self.hidden.hide(jellyfin, body),
+            ("POST", "/api/hidden/show"): lambda: self.hidden.show(jellyfin, body),
+            ("POST", "/api/hidden/show-all"): lambda: self.hidden.show_to_all(jellyfin, body),
+            ("POST", "/api/hidden/unlock"): lambda: self.hidden.unlock(jellyfin, body),
+            ("PUT", "/api/hidden/pin"): lambda: self.hidden.set_pin(jellyfin, body),
         }.get((self.command, self.path))
         if looks:
             return looks()
@@ -70,7 +79,9 @@ class WorkerHandler(Handler):
             return [{**item, "art": entries.get(item["id"], {})} for item in look.examples(jellyfin, body)]
         if self.command == "GET":
             if self.path == "/api/wanted/coming-soon":
-                return self.wanted.coming_soon(jellyfin)
+                found = self.wanted.coming_soon(jellyfin)
+                hidden_ids = self.hidden.ids(jellyfin) if found else ()
+                return [item for item in found if item.get("seriesId") not in hidden_ids]
             found = re.fullmatch(rf"/api/wanted/(library|show)/{ID}", self.path)
             if found:
                 return getattr(self.wanted, found[1])(jellyfin, found[2])
@@ -123,10 +134,12 @@ def main():
     # Set by systemd, see StateDirectory in install.sh
     WorkerHandler.looks = look.Looks(env.get("STATE_DIRECTORY"))
     WorkerHandler.art = art.Art(env.get("STATE_DIRECTORY"), wanted=WorkerHandler.wanted)
+    WorkerHandler.hidden = hidden.Hidden(env.get("STATE_DIRECTORY"))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), WorkerHandler)
     server.daemon_threads = True
     threading.Thread(target=WorkerHandler.wanted.run, daemon=True).start()
     threading.Thread(target=WorkerHandler.art.run, daemon=True).start()
+    threading.Thread(target=WorkerHandler.hidden.run, daemon=True).start()
     threading.Thread(target=watchdog, args=(args.port,), daemon=True).start()
     notify("READY=1")
     server.serve_forever()

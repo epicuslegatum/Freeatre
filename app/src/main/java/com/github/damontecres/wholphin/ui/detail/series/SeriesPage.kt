@@ -17,6 +17,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.services.hideableId
 import com.github.damontecres.wholphin.ui.components.ConfirmDialog
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
@@ -105,6 +106,7 @@ fun SeriesPage(
                 onClearChosenStreams = { streams ->
                     currentEpisode?.let { viewModel.clearChosenStreams(it, streams) }
                 },
+                onHidden = { if (it.hideableId == seriesId) viewModel.goBack() },
             )
         }
 

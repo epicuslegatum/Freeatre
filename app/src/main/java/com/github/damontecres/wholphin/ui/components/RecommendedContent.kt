@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
@@ -294,6 +295,20 @@ class RecommendedViewModel
             }
         }
 
+        fun afterHide(item: BaseItem) {
+            viewModelScope.launchDefault {
+                // It can be in several rows
+                state.value.rows.forEach { row ->
+                    val pager = (row as? HomeRowLoadingState.Success)?.items as? ApiRequestPager<*>
+                    try {
+                        pager?.refreshPagesAfter(0)
+                    } catch (ex: ApiClientException) {
+                        Timber.e(ex, "Error refreshing after hiding %s", item.id)
+                    }
+                }
+            }
+        }
+
         fun deleteItem(
             position: RowColumn,
             item: BaseItem,
@@ -425,6 +440,7 @@ fun RecommendedContent(
                             // Not supported on this page
                         },
                         onClickPlayMusic = viewModel::playMusic,
+                        onHidden = viewModel::afterHide,
                     )
                 }
 

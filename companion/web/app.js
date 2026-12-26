@@ -713,7 +713,7 @@ function route() {
   view.classList.remove('wide');
   view.replaceChildren(el('p', { className: 'quiet' }, 'Loading…'));
   const image = id.match(/^images\/([0-9a-f]{32})$/);
-  const open = id === 'look' ? openLook() : id === 'images' ? openImages() : image ? openImage(image[1]) : /^[0-9a-f]{32}$/.test(id) ? openList(id) : showLists();
+  const open = id === 'look' ? openLook() : id === 'images' ? openImages() : id === 'hidden' ? openHidden() : image ? openImage(image[1]) : /^[0-9a-f]{32}$/.test(id) ? openList(id) : showLists();
   run(null, () => open.catch((error) => {
     if (error.status !== 401) {
       view.replaceChildren(el('p', { className: 'error' }, error.message), el('button', { onclick: route }, 'Try again'));

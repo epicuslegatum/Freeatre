@@ -117,6 +117,29 @@ class CompanionService
         /** Where the files that [getArt] mentions are */
         val artUrl: String? get() = getUrl("api/art/file/")?.toString()
 
+        /**
+         * What the current user has hidden, or null if the companion can't say
+         */
+        suspend fun getHidden(): String? = getOrNull("api/hidden")
+
+        /**
+         * Ask for a change, finding out why if it isn't made
+         */
+        suspend fun send(
+            path: String,
+            method: String,
+            body: String,
+        ): CompanionAnswer =
+            try {
+                CompanionAnswer.Success(request(path, method, body))
+            } catch (ex: CompanionException) {
+                Timber.w(ex, "Companion refused %s", path)
+                CompanionAnswer.Failure(CompanionError(ex.reason, ex.code))
+            } catch (ex: IOException) {
+                Timber.w(ex, "Could not ask for %s", path)
+                CompanionAnswer.Failure(CompanionError(null, null))
+            }
+
         private suspend fun getOrNull(path: String): String? {
             if (avoidUntil?.hasNotPassedNow() == true) return null
             return try {
@@ -198,9 +221,17 @@ class CompanionService
                         .apply { if (body != null) method(method, body.toRequestBody("application/json".toMediaType())) }
                         .build()
                 client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IOException("Companion returned ${response.code}")
-                    response.body.string()
+                    val text = response.body.string()
+                    if (!response.isSuccessful) throw CompanionException(response.code, readReason(text))
+                    text
                 }
+            }
+
+        private fun readReason(text: String): String? =
+            try {
+                json.decodeFromString<ErrorResponse>(text).error
+            } catch (_: IllegalArgumentException) {
+                null
             }
 
         private fun getUrl(path: String): HttpUrl? =
@@ -223,6 +254,35 @@ class CompanionService
             private val AVOID_TIME = 1.minutes
         }
     }
+
+sealed interface CompanionAnswer {
+    data class Success(
+        val text: String,
+    ) : CompanionAnswer
+
+    data class Failure(
+        val error: CompanionError,
+    ) : CompanionAnswer
+}
+
+/**
+ * @param reason in words for the user, if it gave one
+ * @param code the HTTP status, or null if it couldn't be reached
+ */
+data class CompanionError(
+    val reason: String?,
+    val code: Int?,
+)
+
+private class CompanionException(
+    val code: Int,
+    val reason: String?,
+) : IOException("Companion returned $code")
+
+@Serializable
+private data class ErrorResponse(
+    val error: String,
+)
 
 enum class CompanionStatus {
     RUNNING,

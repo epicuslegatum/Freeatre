@@ -96,6 +96,7 @@ fun CollectionDetails(
             onClearChosenStreams = {
                 // Not supported on this page
             },
+            onHidden = { if (it.id == itemId) viewModel.goBack() },
         )
 
     // Actions

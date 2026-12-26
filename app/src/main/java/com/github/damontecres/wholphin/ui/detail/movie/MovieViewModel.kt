@@ -288,6 +288,8 @@ class MovieViewModel
             navigationManager.navigateTo(destination)
         }
 
+        fun goBack() = navigationManager.goBack()
+
         fun clearChosenStreams(chosenStreams: ChosenStreams?) {
             viewModelScope.launchIO {
                 itemPlaybackRepository.deleteChosenStreams(chosenStreams)

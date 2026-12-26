@@ -25,6 +25,7 @@ FILES = {
     "/look.js": ("look.js", "text/javascript"),
     "/look.css": ("look.css", "text/css"),
     "/images.js": ("images.js", "text/javascript"),
+    "/hidden.js": ("hidden.js", "text/javascript"),
     "/images.css": ("images.css", "text/css"),
     "/title.woff2": ("title.woff2", "font/woff2"),
 }

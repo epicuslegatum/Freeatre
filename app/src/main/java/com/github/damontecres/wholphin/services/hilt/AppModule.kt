@@ -7,6 +7,8 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
 import com.github.damontecres.wholphin.data.MostRecentServerSharedPreferences
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.services.HiddenInterceptor
+import com.github.damontecres.wholphin.services.HiddenItems
 import com.github.damontecres.wholphin.services.SeerrApi
 import com.github.damontecres.wholphin.util.CoroutineContextApiClientFactory
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -141,7 +143,10 @@ object AppModule {
     @Singleton
     fun okHttpFactory(
         @StandardOkHttpClient okHttpClient: OkHttpClient,
-    ) = CoroutineContextApiClientFactory(OkHttpFactory(okHttpClient))
+        hiddenItems: HiddenItems,
+    ) = CoroutineContextApiClientFactory(
+        OkHttpFactory(okHttpClient.newBuilder().addInterceptor(HiddenInterceptor(hiddenItems::current)).build()),
+    )
 
     @Provides
     @Singleton

@@ -26,6 +26,7 @@ import com.github.damontecres.wholphin.services.ThemeSongOwner
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.withoutHidden
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.combinePair
 import com.github.damontecres.wholphin.ui.data.RowColumn
@@ -375,6 +376,17 @@ class HomeViewModel
                 stopThemeSong()
             }
             navigationManager.navigateTo(destination)
+        }
+
+        fun afterHide(item: BaseItem) {
+            _state.update { state ->
+                state.copy(
+                    homeRows =
+                        state.homeRows.map { row ->
+                            if (row is HomeRowLoadingState.Success) row.copy(items = row.items.withoutHidden(item)) else row
+                        },
+                )
+            }
         }
 
         fun deleteItem(
