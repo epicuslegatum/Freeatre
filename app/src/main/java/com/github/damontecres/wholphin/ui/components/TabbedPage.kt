@@ -47,12 +47,14 @@ class TabViewModel
         private val backdropService: BackdropService,
         @param:Assisted private val itemId: String,
         @param:Assisted private val tabCount: Int,
+        @param:Assisted private val alwaysOpenFirst: Boolean,
     ) : ViewModel() {
         @AssistedFactory
         interface Factory {
             fun create(
                 itemId: String,
                 tabCount: Int,
+                alwaysOpenFirst: Boolean,
             ): TabViewModel
         }
 
@@ -83,9 +85,10 @@ class TabViewModel
         }
 
         private suspend fun shouldRememberTabs(): Boolean =
-            userPreferencesService
-                .getCurrent()
-                .appPreferences.interfacePreferences.rememberSelectedTab
+            !alwaysOpenFirst &&
+                userPreferencesService
+                    .getCurrent()
+                    .appPreferences.interfacePreferences.rememberSelectedTab
 
         fun updateSelectedTabIndex(tabIndex: Int) {
             _state.value = tabIndex
@@ -116,6 +119,8 @@ const val UNSET = -1234
  * A page showing multiple tabs
  *
  * This handles remembering the selected tabs via [TabViewModel] if needed
+ *
+ * @param alwaysOpenFirst whether each visit starts on the first tab instead of the remembered one
  */
 @Composable
 fun TabbedPage(
@@ -123,10 +128,11 @@ fun TabbedPage(
     tabs: List<TabDetails>,
     modifier: Modifier = Modifier,
     showTabs: Boolean = true,
+    alwaysOpenFirst: Boolean = false,
     viewModel: TabViewModel =
         hiltViewModel<TabViewModel, TabViewModel.Factory>(
             key = "$itemId-${tabs.size}",
-            creationCallback = { it.create(itemId, tabs.size) },
+            creationCallback = { it.create(itemId, tabs.size, alwaysOpenFirst) },
         ),
     tabContent: @Composable (Int, TabDetails) -> Unit,
 ) {
