@@ -14,7 +14,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from common import ApiError, Handler, Jellyfin, as_user, check_id
+from common import FOREVER, ApiError, Handler, Jellyfin, as_user, check_id
 
 WEB = Path(__file__).resolve().parent / "web"
 FILES = {
@@ -24,6 +24,8 @@ FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/look.js": ("look.js", "text/javascript"),
     "/look.css": ("look.css", "text/css"),
+    "/images.js": ("images.js", "text/javascript"),
+    "/images.css": ("images.css", "text/css"),
     "/title.woff2": ("title.woff2", "font/woff2"),
 }
 RESTART_GAP = 15
@@ -48,11 +50,11 @@ class FrontHandler(Handler):
     def api(self):
         if self.path.startswith("/api/") and self.path != "/api/login":
             try:
-                status, data, content_type = self.ask_worker(self.path, self.read_raw())
+                status, data, content_type, forever = self.ask_worker(self.path, self.read_raw())
             except ApiError as ex:
                 self.reply_json(ex.status, {"error": ex.message, "stopped": ex.message == NOT_RUNNING})
             else:
-                self.reply(status, data, content_type)
+                self.reply(status, data, content_type, forever)
         else:
             super().api()
 
@@ -72,10 +74,10 @@ class FrontHandler(Handler):
         request = urllib.request.Request(self.worker_url + path, method=self.command, data=body or None, headers=headers)
         try:
             with Jellyfin.opener.open(request, timeout=timeout) as response:
-                return response.status, response.read(), response.headers.get_content_type()
+                return response.status, response.read(), response.headers.get_content_type(), response.headers["Cache-Control"] == FOREVER
         except urllib.error.HTTPError as ex:
             with ex:
-                return ex.code, ex.read(), "application/json"
+                return ex.code, ex.read(), "application/json", False
         except OSError as ex:
             raise ApiError(503, NOT_RUNNING) from ex
 
@@ -95,7 +97,7 @@ class FrontHandler(Handler):
     def status(self, _):
         as_user(self.jellyfin_url, self.headers).me()
         try:
-            code, data, _ = self.ask_worker("/health", timeout=5)
+            code, data, *_ = self.ask_worker("/health", timeout=5)
         except ApiError:
             return {"running": False}
         return {"running": True, **json.loads(data)} if code == 200 else {"running": False}

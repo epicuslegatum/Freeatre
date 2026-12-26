@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import com.github.damontecres.wholphin.data.model.CardArtwork
+import com.github.damontecres.wholphin.data.model.CardArtworks
 import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -14,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.io.File
 import java.io.IOException
@@ -41,6 +44,10 @@ class CardLookService
         private val _look = MutableStateFlow(CardLook())
         val look: StateFlow<CardLook> = _look.asStateFlow()
 
+        private val artFile get() = File(context.filesDir, "card_art.json")
+        private val _artwork = MutableStateFlow(CardArtworks())
+        val artwork: StateFlow<CardArtworks> = _artwork.asStateFlow()
+
         init {
             CoroutineScope(SupervisorJob() + WholphinDispatchers.IO).launch {
                 try {
@@ -48,6 +55,9 @@ class CardLookService
                         val saved = json.decodeFromString<CardLook>(file.readText()).coerced()
                         // Unless the companion answered first
                         _look.compareAndSet(CardLook(), saved)
+                    }
+                    if (artFile.exists()) {
+                        _artwork.compareAndSet(CardArtworks(), json.decodeFromString<CardArtworks>(artFile.readText()))
                     }
                 } catch (ex: IOException) {
                     Timber.w(ex, "Could not read saved look")
@@ -61,16 +71,57 @@ class CardLookService
          * Watch for changes until cancelled, more often while someone is making them
          */
         suspend fun follow() {
+            var known: Long? = null
             while (true) {
-                val changing = refresh() ?: false
-                delay(if (changing) 3.seconds else 20.seconds)
+                val latest = refresh()
+                if (latest?.art != null && latest.art != known && refreshArtwork()) {
+                    known = latest.art
+                }
+                delay(if (latest?.changing == true) 3.seconds else 20.seconds)
             }
         }
 
         /**
-         * Returns whether it's likely to change again soon, or null if the companion can't say
+         * Returns whether it worked
          */
-        suspend fun refresh(): Boolean? {
+        private suspend fun refreshArtwork(): Boolean {
+            val base = companionService.artUrl ?: return false
+            val response = companionService.getArt() ?: return false
+            val new =
+                try {
+                    val items =
+                        json
+                            .decodeFromString<ArtResponse>(response)
+                            .items
+                            .mapNotNull { (id, artwork) -> id.toUUIDOrNull()?.let { it to artwork } }
+                            .toMap()
+                    CardArtworks(base, items)
+                } catch (ex: IllegalArgumentException) {
+                    Timber.w(ex, "Unexpected artwork")
+                    return false
+                }
+            if (new != _artwork.value) {
+                _artwork.value = new
+                save(artFile, json.encodeToString(new))
+            }
+            return true
+        }
+
+        private suspend fun save(
+            file: File,
+            text: String,
+        ) = withContext(WholphinDispatchers.IO) {
+            try {
+                file.writeText(text)
+            } catch (ex: IOException) {
+                Timber.w(ex, "Could not save %s", file.name)
+            }
+        }
+
+        /**
+         * Returns what the companion said, or null if it can't be reached
+         */
+        private suspend fun refresh(): LookResponse? {
             val response = companionService.getLook() ?: return null
             val new =
                 try {
@@ -82,20 +133,22 @@ class CardLookService
             val look = new.look.coerced()
             if (look != _look.value) {
                 _look.value = look
-                withContext(WholphinDispatchers.IO) {
-                    try {
-                        file.writeText(json.encodeToString(look))
-                    } catch (ex: IOException) {
-                        Timber.w(ex, "Could not save look")
-                    }
-                }
+                save(file, json.encodeToString(look))
             }
-            return new.changing
+            return new
         }
     }
 
 @Serializable
 private data class LookResponse(
     val look: CardLook,
+    /** Whether it's likely to change again soon */
     val changing: Boolean = false,
+    /** Different whenever the artwork is */
+    val art: Long? = null,
+)
+
+@Serializable
+private data class ArtResponse(
+    val items: Map<String, CardArtwork>,
 )

@@ -7,8 +7,11 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
 
-VERSION = "0.3"
+VERSION = "0.4"
 MAX_BODY = 2 * 1024 * 1024
+MAX_UPLOAD = 12 * 1024 * 1024
+
+FOREVER = "public, max-age=31536000, immutable"
 
 
 class ApiError(Exception):
@@ -21,8 +24,10 @@ class ApiError(Exception):
 class Raw:
     """An answer that isn't JSON, such as an image"""
 
-    def __init__(self, data, content_type):
+    def __init__(self, data, content_type, forever=False):
         self.data = data
+        # Whether it can be kept, because it never changes
+        self.forever = forever
         self.content_type = content_type
 
 
@@ -138,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             result = self.route()
             if isinstance(result, Raw):
-                self.reply(200, result.data, result.content_type)
+                self.reply(200, result.data, result.content_type, result.forever)
             else:
                 self.reply_json(200, result)
         except ApiError as ex:
@@ -154,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get_content_type() != "application/json":
             raise ApiError(415, "Expected JSON")
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+        if length > (MAX_UPLOAD if self.path == "/api/art/upload" else MAX_BODY):
             self.close_connection = True
             raise ApiError(413, "That's too large")
         return self.rfile.read(length)
@@ -173,12 +178,12 @@ class Handler(BaseHTTPRequestHandler):
     def reply_json(self, status, data):
         self.reply(status, json.dumps(data).encode(), "application/json")
 
-    def reply(self, status, data, content_type):
+    def reply(self, status, data, content_type, forever=False):
         self.send_response(status)
         self.send_header("Content-Type", content_type if content_type.startswith(("image/", "font/")) else f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Cache-Control", FOREVER if forever else "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: https://image.tmdb.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()

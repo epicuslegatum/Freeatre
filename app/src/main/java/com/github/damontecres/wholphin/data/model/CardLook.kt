@@ -2,6 +2,8 @@ package com.github.damontecres.wholphin.data.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.jellyfin.sdk.model.UUID
+import org.jellyfin.sdk.model.serializer.UUIDSerializer
 
 /**
  * How film & TV cards look, which can be changed on the companion's page
@@ -15,7 +17,7 @@ data class CardLook(
     val spacing: Int = 28,
     val height: Int = 166,
     val corners: Int = 4,
-    val art: CardArt = CardArt.POSTER,
+    val picture: CardPictureType = CardPictureType.CLEAN,
     val background: String = "#000000",
     /** Percentage of the card's height */
     val fadeStart: Int = 40,
@@ -62,12 +64,58 @@ data class CardLook(
 }
 
 @Serializable
-enum class CardArt {
+enum class CardPictureType {
+    /** A poster without any text, with the title floating above it. Uses [POSTER] if there isn't one. */
+    @SerialName("clean")
+    CLEAN,
+
+    /** Also has the title floating above it */
+    @SerialName("backdrop")
+    BACKDROP,
+
     /** These have the title on them already */
     @SerialName("poster")
     POSTER,
-
-    /** Has the title floating above it */
-    @SerialName("backdrop")
-    BACKDROP,
 }
+
+/**
+ * The images that the companion has for cards, by item
+ *
+ * @param base goes before the name of a file
+ */
+@Serializable
+data class CardArtworks(
+    val base: String = "",
+    val items: Map<
+        @Serializable(UUIDSerializer::class)
+        UUID,
+        CardArtwork,
+    > = mapOf(),
+) {
+    fun url(part: CardArtworkPart): String? = part.file?.let { base + it }
+}
+
+@Serializable
+data class CardArtwork(
+    @SerialName("p") val picture: CardArtworkPart? = null,
+    @SerialName("t") val title: CardArtworkPart? = null,
+    /** The names of those that someone chose, rather than being found automatically */
+    @SerialName("c") val chosen: List<String> = listOf(),
+) {
+    val pictureChosen get() = picture != null && "p" in chosen
+    val titleChosen get() = title != null && "t" in chosen
+}
+
+/**
+ * @param use for titles without a file: words to write it, or none
+ * @param x how far it's been moved, as a part of the card's width
+ */
+@Serializable
+data class CardArtworkPart(
+    val file: String? = null,
+    val ratio: Float = 1f,
+    val use: String? = null,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val zoom: Float = 1f,
+)

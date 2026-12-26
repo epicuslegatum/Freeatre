@@ -1,11 +1,12 @@
 # Freeatre companion
 
-Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It does three things:
+Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It does four things:
 
 - A web page for building watch orders on a phone or PC
 - Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It only reads from them, every 15 minutes.
 
 - A web page for changing how cards look on the TV app, with a preview. Only Jellyfin administrators can use it, and it changes for everyone. It's kept in `/var/lib/freeatre-companion`.
+- Finds text-free posters and title images on TMDB for those cards, and has a web page for choosing, uploading and framing them. These are kept in the same folder and never change Jellyfin's own. Allow roughly 100 KB for each film or show.
 
 ## Install or update
 
@@ -13,7 +14,7 @@ Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It d
 sudo ./install.sh
 ```
 
-It asks for the addresses of Jellyfin, Sonarr and Radarr, and the API keys of the last two (Settings > General in each). They're kept in `/etc/freeatre-companion.env`, which only root can read. Leave Sonarr or Radarr blank to go without.
+It asks for the addresses of Jellyfin, Sonarr and Radarr, and the API keys of the last two (Settings > General in each). They're kept in `/etc/freeatre-companion.env`, which only root can read. Leave Sonarr or Radarr blank to go without. It also asks for a free [TMDB API key](https://www.themoviedb.org/settings/api), and asks again next time if you skip it.
 
 It starts whenever the server does. The TV app expects it at the same address as Jellyfin, on port 8765.
 
@@ -42,6 +43,10 @@ sudo systemctl restart freeatre-front freeatre-worker
 
 
 People sign in with their own Jellyfin account. It stores no passwords, and Jellyfin decides what each person can see and change. It has no encryption of its own, so use it at home or over Tailscale rather than opening its port to the internet.
+
+Card images can be loaded without signing in, by anyone who can reach the port and knows their random names.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## List format
 

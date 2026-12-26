@@ -9,18 +9,19 @@
 const SCREEN = { width: 1920, height: 1080, left: 128, right: 96, top: 216 };
 const CLOSE = 2.4;
 const SAMPLES = { 3: 'Missing', 12: '12 Mar', 17: 'Downloading' };
-const NO_TITLE_IMAGE = 5;
 
 /** What's being changed. Kept when leaving the page, so nothing is lost by going back */
 let tweak = null;
 
 /** On the main page, for those who may use it */
-function lookLink() {
+function lookLinks() {
   const section = el('section', { hidden: true });
+  const link = (hash, name, about) => el('li', {}, el('button', { onclick: () => { location.hash = hash; } },
+    el('strong', {}, name), el('span', { className: 'quiet' }, about)));
   api('GET', 'look/edit').then(() => {
-    section.append(el('ul', { className: 'lists' }, el('li', {},
-      el('button', { onclick: () => { location.hash = 'look'; } },
-        el('strong', {}, 'Look and feel'), el('span', { className: 'quiet' }, 'Cards on the TV')))));
+    section.append(el('h2', {}, 'Cards on the TV'), el('ul', { className: 'lists' },
+      link('look', 'Look and feel', 'Sizes, colours and movement'),
+      link('images', 'Images', 'Pictures and titles for each film and show')));
     section.hidden = false;
   }, () => { /* Only for administrators */ });
   return section;
@@ -28,7 +29,7 @@ function lookLink() {
 
 async function openLook() {
   const [data, items] = await Promise.all([api('GET', 'look/edit'), api('GET', 'look/examples')]);
-  tweak = { ...data, sent: data.look, look: tweak?.look ?? { ...data.look }, items, picked: 2, close: innerWidth < 700 };
+  tweak = { ...data, sent: data.look, look: { ...data.look, ...tweak?.look }, items, picked: 2, close: innerWidth < 700 };
   const stage = el('div', { className: 'stage' });
   const screen = el('div', {
     className: 'screen', tabIndex: 0, role: 'group', 'aria-label': 'Preview. Use the arrow keys to move between cards', onkeydown: moveKey,
@@ -144,7 +145,7 @@ function deleteLook(name) {
 
 const pictures = new Map();
 /** Images need the sign-in, so they can't just be addresses */
-function picture(id, kind) {
+function jellyfinImage(id, kind) {
   const key = `${id}/${kind}`;
   if (!pictures.has(key)) {
     pictures.set(key, fetch(`/api/look/image/${key}`, {
@@ -158,7 +159,7 @@ function picture(id, kind) {
 }
 
 function loadInto(image, id, kind) {
-  picture(id, kind).then((url) => { image.src = url; }, () => { pictures.delete(`${id}/${kind}`); });
+  jellyfinImage(id, kind).then((url) => { image.src = url; }, () => { pictures.delete(`${id}/${kind}`); });
   return image;
 }
 
@@ -174,16 +175,25 @@ function drawLook() {
     const size = cardSize(look);
     const rows = Math.ceil((SCREEN.height - SCREEN.top) / (size.height + look.spacing));
     const count = Math.min(tweak.items.length, rows * look.columns);
-    const shape = `${look.art}/${count}`;
+    const shape = `${look.picture}/${count}`;
     if (tweak.shape !== shape || !stage.children.length) {
       tweak.shape = shape;
-      stage.replaceChildren(el('div', { className: 'heading' }, 'Library'), ...tweak.items.slice(0, count).map(card));
+      stage.replaceChildren(el('div', { className: 'heading' }, 'Library'), ...tweak.items.slice(0, count).map((item, index) => card(item, look, {
+        sample: SAMPLES[index],
+        onpick: () => pickCard(index),
+      })));
     }
-    stage.querySelectorAll('.card').forEach((node, index) => layOut(node, index, size));
+    stage.querySelectorAll('.card').forEach((node, index) => {
+      const column = index % look.columns;
+      place(node, SCREEN.left + column * (size.width + look.spacing), SCREEN.top + Math.floor(index / look.columns) * (size.height + look.spacing));
+      layOut(node, look, size.width, column === 0 ? 1 : column === look.columns - 1 ? -1 : 0);
+    });
     pickCard(Math.min(tweak.picked, count - 1));
-    view.querySelector('.hint').textContent = look.art === 'poster'
-      ? "Posters already have a title on them, so there's no floating one. Choose Backdrop under Picture to try it."
-      : 'Text-free posters come with the images page. Until then, backdrops stand in for them.';
+    view.querySelector('.hint').textContent = {
+      clean: 'Anything without a text-free poster uses its usual one, and leaves off the floating title.',
+      backdrop: "Images that you've chosen are used whichever you pick here.",
+      poster: 'These have a title on them already, so there is no floating one.',
+    }[look.picture];
     const sent = sameLook(look, tweak.sent);
     view.querySelector('.state').textContent = sent ? 'This is on the TV' : 'Not on the TV yet';
     view.querySelector('.send').disabled = sent;
@@ -198,43 +208,141 @@ function cardSize(look) {
   return { width, height: width * look.height / 100 };
 }
 
-function card(item, index) {
-  const floating = tweak.look.art === 'backdrop';
-  const tags = SAMPLES[index]
-    ? [el('span', { className: 'why' }, SAMPLES[index])]
+/** Which images a card uses, the same way as PosterCard.kt */
+function artwork(item, look) {
+  const { p, t, c = [] } = item.art ?? {};
+  const chosen = c.includes('p');
+  const file = (part) => `/api/art/file/${part.file}`;
+  let picture = null;
+  if (chosen || (p && look.picture === 'clean')) picture = { url: file(p), x: p.x ?? 0, y: p.y ?? 0, zoom: p.zoom ?? 1 };
+  else if (look.picture === 'backdrop') picture = { kind: 'Backdrop', x: 0, y: 0, zoom: 1 };
+  if (!picture) return { picture: { kind: 'Primary', x: 0, y: 0, zoom: 1 }, title: null };
+  const mine = c.includes('t') ? t : null;
+  let title = { kind: 'Logo', next: t?.file ? file(t) : null };
+  if (mine?.use === 'none') title = null;
+  else if (mine?.use === 'words') title = { words: true };
+  else if (mine) title = { url: file(mine) };
+  return { picture, title: title && { x: 0, y: 0, zoom: 1, ...title, ...(mine && { x: mine.x ?? 0, y: mine.y ?? 0, zoom: mine.zoom ?? 1 }) } };
+}
+
+/**
+ * A card. Use place() and layOut() afterwards, since nothing has a size yet.
+ *
+ * @param sample a reason to show, as if it's missing
+ */
+function card(item, look, { sample = null, onpick = null } = {}) {
+  const art = artwork(item, look);
+  const tags = sample
+    ? [el('span', { className: 'why' }, sample)]
     : [el('span', {}, String(item.year ?? '')),
       item.watched ? icon('seen') : null,
       item.left && !item.watched ? el('span', { className: 'left' }, String(item.left)) : null,
       item.favourite ? el('span', { className: 'heart' }, '♥') : null];
+  const again = () => { if (node.redo) node.redo(); };
+  const picture = el('img', { alt: '', draggable: false, onload: again });
+  if (art.picture.url) picture.src = art.picture.url;
+  else loadInto(picture, item.id, art.picture.kind);
   let title = null;
-  if (floating) {
-    title = index === NO_TITLE_IMAGE
-      ? el('div', { className: 'title words' }, item.name)
-      : el('div', { className: 'title' }, loadInto(el('img', { alt: '', onload: drawLook }), item.id, 'Logo'));
+  if (art.title) {
+    title = el('div', { className: 'title' });
+    const words = () => { title.classList.add('words'); title.replaceChildren(item.name); again(); };
+    if (art.title.words) {
+      words();
+    } else {
+      const image = el('img', { alt: '', draggable: false, onload: () => { image.classList.toggle('dark', isDark(image)); again(); } });
+      title.append(image);
+      if (art.title.url) {
+        image.src = art.title.url;
+        image.onerror = words;
+      } else {
+        jellyfinImage(item.id, 'Logo').then((url) => { image.src = url; }, () => {
+          if (art.title.next) {
+            image.onerror = words;
+            image.src = art.title.next;
+          } else {
+            words();
+          }
+        });
+      }
+    }
   }
-  return el('div', { className: `card${SAMPLES[index] ? ' missing' : ''}`, onclick: () => pickCard(index), onpointerenter: (event) => { if (event.pointerType === 'mouse') pickCard(index); } },
+  const node = el('div', { className: `card${sample ? ' missing' : ''}` },
     el('div', { className: 'body' },
-      el('div', { className: 'solid' },
-        loadInto(el('img', { alt: '' }), item.id, floating ? 'Backdrop' : 'Primary'),
-        el('div', { className: 'fade' }), el('div', { className: 'edge' })),
+      el('div', { className: 'solid' }, picture, el('div', { className: 'fade' }), el('div', { className: 'edge' })),
       el('div', { className: 'tags' }, ...tags)),
     title);
+  node.art = art;
+  if (onpick) {
+    node.addEventListener('click', onpick);
+    node.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') onpick(); });
+  }
+  return node;
 }
 
-function layOut(node, index, { width, height }) {
-  const { look } = tweak;
-  const column = index % look.columns;
-  const row = Math.floor(index / look.columns);
-  const bottom = Math.min(100, 15000 / look.height);
-  const floating = look.art === 'backdrop';
+/** Whether nearly all of a title would disappear on black. The TV turns those white */
+function isDark(image) {
+  const size = 24;
+  const canvas = el('canvas', { width: size, height: size });
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, size, size);
+  const { data } = context.getImageData(0, 0, size, size);
+  let seen = 0;
+  let dark = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 127) {
+      seen++;
+      // As light looks to the eye, on the same scale as the TV app
+      const [red, green, blue] = [0, 1, 2].map((n) => (data[i + n] / 255) ** 2.2);
+      if (0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.03) dark++;
+    }
+  }
+  return seen > 0 && dark > seen * 0.85;
+}
+
+function setAll(node, values) {
+  for (const [name, value] of Object.entries(values)) node.style.setProperty(`--${name}`, value);
+}
+
+const place = (node, x, y) => setAll(node, { x: `${x}px`, y: `${y}px` });
+
+/** How tall the fade needs the picture to be, as a part of the card's width */
+const PICTURE_HEIGHT = 1.5;
+const LEAST_HEIGHT = 0.9;
+
+/**
+ * Where a picture goes, in card widths. It covers the space above the fade, then moves and zooms from there,
+ * but never leaves a gap at the top or sides.
+ */
+function frame({ x, y, zoom }, ratio) {
+  const cover = Math.max(1, PICTURE_HEIGHT * ratio);
+  const least = Math.max(1 / cover, LEAST_HEIGHT * ratio / cover);
+  const size = Math.max(zoom, least);
+  const width = cover * size;
+  const height = width / ratio;
+  const left = Math.min(0, Math.max(1 - width, (1 - width) / 2 + x));
+  const top = Math.min(0, Math.max(LEAST_HEIGHT - height, (PICTURE_HEIGHT - height) / 2 + y));
+  return { width, height, left, top, least, x: left - (1 - width) / 2, y: top - (PICTURE_HEIGHT - height) / 2, zoom: size };
+}
+
+/** @param edge 1 if it's at the left of the screen, -1 at the right, or 0 */
+function layOut(node, look, width, edge = 0) {
+  node.redo = () => layOut(node, look, width, edge);
+  const height = width * look.height / 100;
+  const { picture, title: titleArt } = node.art;
+  const image = node.querySelector('.solid img');
+  const pictureRatio = image.naturalWidth / image.naturalHeight || 2 / 3;
+  const framed = frame(picture, pictureRatio);
+  const bottom = Math.min(100, (framed.top + framed.height) * 10000 / look.height);
+  const floating = titleArt !== null || picture.url !== undefined || picture.kind === 'Backdrop';
   const end = floating ? Math.min(bottom, Math.max(look.fadeEnd, look.fadeStart + 1)) : bottom;
-  const start = Math.min(floating ? look.fadeStart : bottom - 20, end - 1);
-  const set = (values) => { for (const [name, value] of Object.entries(values)) node.style.setProperty(`--${name}`, value); };
-  set({
-    x: `${SCREEN.left + column * (width + look.spacing)}px`,
-    y: `${SCREEN.top + row * (height + look.spacing)}px`,
+  const start = Math.max(0, Math.min(floating ? look.fadeStart : bottom - 20, end - 1));
+  setAll(node, {
     width: `${width}px`,
     height: `${height}px`,
+    'picture-width': `${framed.width * width}px`,
+    'picture-height': `${framed.height * width}px`,
+    'picture-left': `${framed.left * width}px`,
+    'picture-top': `${framed.top * width}px`,
     corner: `${width * look.corners / 100}px`,
     background: look.background,
     start: `${start}%`,
@@ -253,26 +361,27 @@ function layOut(node, index, { width, height }) {
   });
   const title = node.querySelector('.title');
   if (!title) return;
-  const image = title.querySelector('img');
-  const ratio = image ? (image.naturalWidth / image.naturalHeight || 2) : 2.4;
+  const titleImage = title.querySelector('img');
+  const ratio = titleImage ? (titleImage.naturalWidth / titleImage.naturalHeight || 2) : 2.4;
   let titleWidth = Math.min(1.04, look.titleSize / 100 * Math.sqrt(ratio / 2));
-  titleWidth = Math.min(titleWidth, 0.36 * ratio) * width;
-  if (!image) {
+  titleWidth = Math.min(titleWidth, 0.36 * ratio) * width * titleArt.zoom;
+  if (!titleImage) {
     // About as big as the TV makes it: one line if that isn't too small
     const tall = titleWidth / ratio;
-    set({ words: `${Math.max(tall * 0.46, Math.min(tall * 0.68, titleWidth / (title.textContent.length * 0.4)))}px` });
+    setAll(node, { words: `${Math.max(tall * 0.46, Math.min(tall * 0.68, titleWidth / (title.textContent.length * 0.4)))}px` });
   }
-  const middle = height * look.titlePosition / 100;
+  const across = width * (0.5 + titleArt.x);
+  const middle = height * look.titlePosition / 100 + titleArt.y * width;
   const scale = 1 + look.titleGrow / 100;
   // Keep it on the screen at either end
   const over = Math.max(0, (titleWidth * scale - width * (1 + look.cardGrow / 100)) / 2);
-  const inwards = column === 0 ? over : column === look.columns - 1 ? -over : 0;
-  set({
+  setAll(node, {
     'title-width': `${titleWidth}px`,
     'title-height': `${titleWidth / ratio}px`,
+    'title-across': `${across}px`,
     'title-middle': `${middle}px`,
     'title-grow': scale,
-    'title-x': `${inwards}px`,
+    'title-x': `${over * edge + (across - width / 2) * look.cardGrow / 100}px`,
     'title-y': `${(middle - height / 2) * look.cardGrow / 100}px`,
   });
 }

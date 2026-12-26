@@ -1,0 +1,448 @@
+"""Pictures and titles for cards: found on TMDB by themselves, or chosen on the web page
+
+Everything's kept as files here rather than in Jellyfin, so other Jellyfin apps don't change.
+"""
+
+import base64
+import binascii
+import hashlib
+import json
+import os
+import re
+import struct
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from common import ApiError, Raw, check_id
+from look import check_admin
+from wanted import has_files, stable_id
+
+FILE = re.compile(r"[0-9a-f]{32}\.(jpg|png)")
+TMDB_FILE = re.compile(r"/[A-Za-z0-9]+\.(jpg|png)")
+TYPES = {"jpg": "image/jpeg", "png": "image/png"}
+# Look again for things that had nothing
+RECHECK = 30 * 24 * 3600
+FLUSH = 60
+RETRY = 60
+KEEP_UNUSED = 24 * 3600
+MAX_FILE = 8 * 1024 * 1024
+OPTIONS = 60
+
+
+class Tmdb:
+    api = "https://api.themoviedb.org/3"
+    images = "https://image.tmdb.org/t/p"
+
+    def __init__(self, key):
+        self.key = key or ""
+
+    def open(self, url, headers=None):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=30) as response:
+                return response.read(MAX_FILE + 1)
+        except urllib.error.HTTPError as ex:
+            with ex:
+                if ex.code == 401:
+                    raise ApiError(502, "TMDB doesn't accept the key") from ex
+                if ex.code == 404:
+                    raise ApiError(404, "TMDB doesn't have that") from ex
+                raise ApiError(502, f"TMDB returned an error ({ex.code})") from ex
+        except (urllib.error.URLError, OSError) as ex:
+            raise ApiError(502, "Can't reach TMDB") from ex
+
+    def get(self, path, **query):
+        if not self.key:
+            raise ApiError(501, "There's no TMDB key yet. Run the install script again to add one")
+        headers = {"Accept": "application/json"}
+        # They give everyone a short key and a long one, and either works
+        if len(self.key) > 40:
+            headers["Authorization"] = f"Bearer {self.key}"
+        else:
+            query["api_key"] = self.key
+        try:
+            return json.loads(self.open(f"{self.api}{path}?{urllib.parse.urlencode(query)}", headers))
+        except ValueError as ex:
+            raise ApiError(502, "TMDB didn't answer as expected") from ex
+
+    def find(self, kind, ids):
+        """Their id for something, or None"""
+        if ids.get("tmdb"):
+            return str(ids["tmdb"])
+        for provider in ("imdb", "tvdb"):
+            if ids.get(provider):
+                found = self.get(f"/find/{urllib.parse.quote(str(ids[provider]), safe='')}", external_source=f"{provider}_id")
+                results = found.get("tv_results" if kind == "show" else "movie_results") or []
+                if results:
+                    return str(results[0]["id"])
+        return None
+
+    def options(self, kind, ids):
+        """Every picture and title that could suit, best first"""
+        number = self.find(kind, ids)
+        if not number or not number.isdigit():
+            return {"clean": [], "posters": [], "backdrops": [], "titles": []}
+        found = self.get(f"/{'tv' if kind == 'show' else 'movie'}/{number}/images", include_image_language="null,en")
+
+        def tidy(name, wanted):
+            images = [i for i in found.get(name) or [] if TMDB_FILE.fullmatch(i.get("file_path") or "") and wanted(i)]
+            return [{"path": i["file_path"], "ratio": round(i.get("aspect_ratio") or 1, 3)} for i in images[:OPTIONS]]
+
+        def upright(i):
+            return 0.6 < (i.get("aspect_ratio") or 0) < 0.75
+
+        titles = tidy("logos", lambda i: i.get("iso_639_1") == "en") + tidy("logos", lambda i: not i.get("iso_639_1"))
+        return {
+            "clean": tidy("posters", lambda i: not i.get("iso_639_1") and upright(i)),
+            "posters": tidy("posters", lambda i: i.get("iso_639_1") and upright(i)),
+            "backdrops": tidy("backdrops", lambda i: not i.get("iso_639_1")),
+            "titles": titles[:OPTIONS],
+        }
+
+    def download(self, path, size):
+        if not TMDB_FILE.fullmatch(path):
+            raise ApiError(400, "That isn't one of TMDB's images")
+        return self.open(f"{self.images}/{size}{path}")
+
+
+def measure(data):
+    """The type and size of a JPEG or PNG"""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR":
+        width, height = struct.unpack(">II", data[16:24])
+        return "png", width, height
+    if data[:2] == b"\xff\xd8":
+        at = 2
+        while at + 9 < len(data) and data[at] == 0xFF:
+            marker, length = data[at + 1], int.from_bytes(data[at + 2 : at + 4], "big")
+            if marker == 0xFF:
+                at += 1
+                continue
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                height, width = struct.unpack(">HH", data[at + 5 : at + 9])
+                return "jpg", width, height
+            at += 2 + length
+    return None, 0, 0
+
+
+def ids_of(item):
+    return {k.lower(): str(v) for k, v in (item.get("ProviderIds") or {}).items() if v}
+
+
+def key_of(kind, ids, fallback):
+    """Stays the same if something is removed from Jellyfin and added again"""
+    for provider in ("tmdb", "tvdb", "imdb"):
+        if ids.get(provider):
+            return f"{kind}-{provider}-{ids[provider]}"
+    return f"{kind}-{fallback}"
+
+
+def number(value, low, high):
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ApiError(400, "That position or size doesn't make sense")
+    return round(value, 4)
+
+
+class Art:
+    def __init__(self, folder=None, tmdb=None, wanted=None):
+        self.folder = Path(folder) / "art" if folder else None
+        self.file = Path(folder) / "art.json" if folder else None
+        self.tmdb = tmdb or Tmdb("")
+        self.wanted = wanted
+        self.lock = threading.RLock()
+        self.wake = threading.Event()
+        # What was found, and what someone chose instead, by key_of()
+        self.found, self.chosen = {}, {}
+        self.waiting = {}
+        self.error = None
+        # Goes up when the TV should ask again. Starts from the time so that it's new after a restart
+        self.version = int(time.time())
+        if self.file and self.file.exists():
+            try:
+                data = json.loads(self.file.read_text())
+                self.found, self.chosen = dict(data["found"]), dict(data["chosen"])
+            except (OSError, ValueError, KeyError, TypeError) as ex:
+                # Keep it, since the choices in it took someone time
+                print(f"Can't read {self.file}, so starting again and keeping it as art.json.broken: {ex!r}", flush=True)
+                try:
+                    os.replace(self.file, f"{self.file}.broken")
+                except OSError:
+                    pass
+
+    # -- Files --
+
+    def store(self):
+        if not self.file:
+            raise ApiError(501, "There's nowhere to keep it. Run the install script again")
+        try:
+            with self.lock:
+                with tempfile.NamedTemporaryFile("w", dir=self.file.parent, delete=False) as temporary:
+                    json.dump({"found": self.found, "chosen": self.chosen}, temporary)
+                os.replace(temporary.name, self.file)
+                self.version += 1
+        except OSError as ex:
+            print(f"Can't write {self.file}: {ex!r}", flush=True)
+            raise ApiError(500, "Couldn't save it. The companion's log has the details") from ex
+
+    def keep(self, data):
+        """Save an image, named after what's in it"""
+        if not self.folder:
+            raise ApiError(501, "There's nowhere to keep it. Run the install script again")
+        ending, width, height = measure(data)
+        if not ending or not 0 < width <= 8000 or not 0 < height <= 8000 or len(data) > MAX_FILE:
+            raise ApiError(400, "That isn't a JPEG or PNG that this can use")
+        name = f"{hashlib.sha256(data).hexdigest()[:32]}.{ending}"
+        try:
+            self.folder.mkdir(exist_ok=True)
+            path = self.folder / name
+            if path.exists():
+                os.utime(path)
+            else:
+                with tempfile.NamedTemporaryFile(dir=self.folder, delete=False) as temporary:
+                    temporary.write(data)
+                os.replace(temporary.name, path)
+        except OSError as ex:
+            print(f"Can't write to {self.folder}: {ex!r}", flush=True)
+            raise ApiError(500, "Couldn't save the image. The companion's log has the details") from ex
+        return {"file": name, "ratio": round(width / height, 4)}
+
+    def read(self, name):
+        try:
+            return Raw((self.folder / name).read_bytes(), TYPES[name.rpartition(".")[2]], forever=True)
+        except (OSError, TypeError) as ex:
+            raise ApiError(404, "That image isn't here") from ex
+
+    def tidy_up(self):
+        """Delete images that nothing uses, other than recent ones that someone may be about to choose"""
+        if not self.folder or not self.folder.exists():
+            return
+        with self.lock:
+            used = {
+                part["file"] for entry in (*self.found.values(), *self.chosen.values()) for part in entry.values() if isinstance(part, dict) and "file" in part
+            }
+        for path in self.folder.iterdir():
+            try:
+                if path.name not in used and time.time() - path.stat().st_mtime > KEEP_UNUSED:
+                    path.unlink()
+            except OSError as ex:
+                print(f"Can't delete {path}: {ex!r}", flush=True)
+
+    # -- Finding things by itself --
+
+    def ask_for(self, key, kind, ids, has_title):
+        """Look for something later, unless that's been done"""
+        found = self.found.get(key) or {}
+        has_picture = found.get("picture") or time.time() - found.get("checked", 0) < RECHECK
+        if has_picture and (has_title or "title" in found):
+            return
+        if self.tmdb.key and self.folder and key not in self.waiting:
+            self.waiting[key] = (kind, ids, has_title)
+            self.wake.set()
+
+    def look_for(self, key, kind, ids, has_title):
+        options = self.tmdb.options(kind, ids)
+        found = {"checked": int(time.time()), "picture": None}
+        if options["clean"]:
+            found["picture"] = self.keep(self.tmdb.download(options["clean"][0]["path"], "w500"))
+        if not has_title:
+            found["title"] = self.keep(self.tmdb.download(options["titles"][0]["path"], "w500")) if options["titles"] else None
+        with self.lock:
+            self.found[key] = found
+
+    def run(self):
+        self.tidy_up()
+        unsaved, saved = 0, time.monotonic()
+        while True:
+            with self.lock:
+                key = next(iter(self.waiting), None)
+                job = self.waiting.get(key)
+                if key is None:
+                    self.wake.clear()
+            if unsaved and (key is None or time.monotonic() - saved > FLUSH):
+                try:
+                    self.store()
+                except ApiError as ex:
+                    self.error = ex.message
+                unsaved, saved = 0, time.monotonic()
+            if key is None:
+                self.wake.wait()
+                continue
+            try:
+                self.look_for(key, *job)
+                self.error = None
+                unsaved += 1
+            except ApiError as ex:
+                if ex.status not in (400, 404):
+                    # Not this one's fault, so try it again
+                    self.error = ex.message
+                    time.sleep(RETRY)
+                    continue
+                self.found[key] = {"checked": int(time.time()), "picture": None, "title": None}
+                unsaved += 1
+            except (KeyError, TypeError, ValueError, AttributeError) as ex:
+                print(f"Unexpected answer about {key}: {ex!r}", flush=True)
+                self.found[key] = {"checked": int(time.time()), "picture": None, "title": None}
+                unsaved += 1
+            with self.lock:
+                self.waiting.pop(key, None)
+            time.sleep(0.1)
+
+    # -- What a person's library uses --
+
+    def items(self, jellyfin):
+        for item in self.wanted.person(jellyfin)["library"].items:
+            kind = "show" if item["Type"] == "Series" else "film"
+            identity = check_id(item["Id"])
+            ids = ids_of(item)
+            yield identity, key_of(kind, ids, identity), kind, ids, "Logo" in (item.get("ImageTags") or {}), item
+
+    def missing(self, jellyfin):
+        """Sonarr's and Radarr's, by the ids that they have on the TV"""
+        if self.wanted.person(jellyfin)["limited"] or not self.wanted.is_shown(jellyfin):
+            return
+        with self.wanted.lock:
+            sources = [("show", s) for s in self.wanted.series.values()] + [("film", f) for f in self.wanted.films.values()]
+        for kind, source in sources:
+            if source.get("monitored") and not has_files(kind, source):
+                ids = {p: str(source[f"{p}Id"]) for p in ("tmdb", "tvdb", "imdb") if source.get(f"{p}Id")}
+                identity = stable_id(kind, source["id"])
+                yield identity, key_of(kind, ids, identity), kind, ids
+
+    def entry(self, key):
+        """What to use: p is the picture, t the title, and c lists which of those someone chose"""
+        found, chosen = self.found.get(key) or {}, self.chosen.get(key) or {}
+        picture, title = chosen.get("picture") or found.get("picture"), chosen.get("title") or found.get("title")
+        result = {}
+        if picture:
+            result["p"] = picture
+        if title:
+            result["t"] = title
+        if chosen:
+            result["c"] = sorted(name[0] for name in chosen)
+        return result
+
+    def for_tv(self, jellyfin):
+        # Before locking, since these can wait for Jellyfin
+        items, missing = list(self.items(jellyfin)), list(self.missing(jellyfin))
+        result = {}
+        with self.lock:
+            version = self.version
+            for identity, key, kind, ids, has_title, _ in items:
+                self.ask_for(key, kind, ids, has_title)
+                result[identity] = self.entry(key)
+            for identity, key, kind, ids in missing:
+                self.ask_for(key, kind, ids, False)
+                result[identity] = self.entry(key)
+        return {"version": version, "items": {k: v for k, v in result.items() if v}}
+
+    # -- The web page --
+
+    def for_page(self, jellyfin):
+        check_admin(jellyfin)
+        items = list(self.items(jellyfin))
+        with self.lock:
+            found = []
+            for identity, key, kind, ids, has_title, item in items:
+                self.ask_for(key, kind, ids, has_title)
+                entry = self.entry(key)
+                found.append(
+                    {
+                        "id": identity,
+                        "name": item["Name"],
+                        "year": item.get("ProductionYear"),
+                        "kind": kind,
+                        "art": entry,
+                        "looking": key in self.waiting,
+                        "titled": has_title or "t" in entry,
+                    }
+                )
+            waiting = len(self.waiting)
+        return {"items": found, "waiting": waiting, "error": self.error, "ready": bool(self.tmdb.key)}
+
+    def find_item(self, jellyfin, wanted):
+        check_admin(jellyfin)
+        for identity, key, kind, ids, has_title, item in self.items(jellyfin):
+            if identity == wanted:
+                return key, kind, ids, has_title, item
+        raise ApiError(404, "That isn't in your library")
+
+    def one(self, jellyfin, _, identity):
+        key, kind, ids, has_title, item = self.find_item(jellyfin, identity)
+        options, problem = {"clean": [], "posters": [], "backdrops": [], "titles": []}, None
+        try:
+            options = self.tmdb.options(kind, ids)
+        except ApiError as ex:
+            problem = ex.message
+        mine = {}
+        for name, image in (("poster", "Primary"), ("title", "Logo")):
+            try:
+                mine[name] = self.from_jellyfin(jellyfin, identity, image)
+            except ApiError:
+                mine[name] = None
+        return {
+            "id": identity,
+            "name": item["Name"],
+            "year": item.get("ProductionYear"),
+            "art": self.entry(key),
+            "found": {k: v for k, v in (self.found.get(key) or {}).items() if k != "checked"},
+            "jellyfin": mine,
+            "options": options,
+            "problem": problem,
+        }
+
+    def from_jellyfin(self, jellyfin, identity, kind):
+        # Jellyfin converts it if it was something else
+        query = {"format": "Png", "maxWidth": 780} if kind == "Logo" else {"format": "Jpg", "maxWidth": 780, "quality": 90}
+        return self.keep(jellyfin.download(f"/Items/{identity}/Images/{kind}", query)[0])
+
+    def fetch(self, jellyfin, body):
+        """Get one of TMDB's images, ready to be chosen"""
+        check_admin(jellyfin)
+        size = {"title": "w500", "picture": "w780", "backdrop": "w1280"}.get(body.get("kind"))
+        if not size:
+            raise ApiError(400, "Say what it's for")
+        return self.keep(self.tmdb.download(str(body.get("path")), size))
+
+    def upload(self, jellyfin, body):
+        check_admin(jellyfin)
+        try:
+            return self.keep(base64.b64decode(str(body.get("data")), validate=True))
+        except binascii.Error as ex:
+            raise ApiError(400, "That image didn't arrive in one piece") from ex
+
+    def choose(self, jellyfin, body, identity):
+        """Set the picture and the title, where nothing means to go back to finding it"""
+        key, *_ = self.find_item(jellyfin, identity)
+        chosen = {}
+        for name in ("picture", "title"):
+            part = body.get(name)
+            if part is None:
+                continue
+            if name == "title" and part.get("use") in ("words", "none"):
+                chosen[name] = {"use": part["use"]}
+            else:
+                file = str(part.get("file"))
+                if not FILE.fullmatch(file) or not self.folder or not (self.folder / file).exists():
+                    raise ApiError(400, "Choose the image again")
+                chosen[name] = {"file": file, "ratio": number(part.get("ratio"), 0.05, 50)}
+            chosen[name].update(
+                x=number(part.get("x", 0), -10, 10), y=number(part.get("y", 0), -10, 10), zoom=number(part.get("zoom", 1), 0.1, 10)
+            )
+        with self.lock:
+            before = self.chosen.get(key)
+            if chosen:
+                self.chosen[key] = chosen
+            else:
+                self.chosen.pop(key, None)
+            try:
+                self.store()
+            except ApiError:
+                if before:
+                    self.chosen[key] = before
+                else:
+                    self.chosen.pop(key, None)
+                raise
+        return self.entry(key)

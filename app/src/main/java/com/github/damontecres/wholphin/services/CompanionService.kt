@@ -107,13 +107,23 @@ class CompanionService
         /**
          * How cards should look, or null if the companion can't say
          */
-        suspend fun getLook(): String? {
+        suspend fun getLook(): String? = getOrNull("api/look")
+
+        /**
+         * Which images to use on cards, or null if the companion can't say
+         */
+        suspend fun getArt(): String? = getOrNull("api/art")
+
+        /** Where the files that [getArt] mentions are */
+        val artUrl: String? get() = getUrl("api/art/file/")?.toString()
+
+        private suspend fun getOrNull(path: String): String? {
             if (avoidUntil?.hasNotPassedNow() == true) return null
             return try {
-                request("api/look")
+                request(path)
             } catch (ex: IOException) {
                 // Not avoided afterwards, since older companions don't have this
-                Timber.w(ex, "Could not get look")
+                Timber.w(ex, "Could not get %s", path)
                 null
             }
         }

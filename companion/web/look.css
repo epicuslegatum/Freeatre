@@ -16,7 +16,7 @@ main.wide { max-width: 110rem; }
 .body { position: absolute; inset: 0; border-radius: var(--corner); transition: transform var(--speed) var(--ease), box-shadow var(--speed) var(--ease); }
 .on .body { transform: scale(var(--grow)); box-shadow: var(--glow); }
 .solid { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--background); transition: opacity var(--speed) var(--ease); }
-.solid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; }
+.solid img { position: absolute; left: var(--picture-left); top: var(--picture-top); width: var(--picture-width); height: var(--picture-height); max-width: none; }
 .solid img:not([src]) { visibility: hidden; }
 .fade { position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--background) 0%, transparent) var(--start), var(--background) var(--end)); }
 .edge { position: absolute; inset: 0; border: var(--thickness) solid var(--border); border-radius: inherit; transition: border-color var(--speed) var(--ease); }
@@ -31,10 +31,11 @@ main.wide { max-width: 110rem; }
 .left { padding: 0 .4em; border-radius: .3em; background: rgb(255 255 255 / .18); }
 .heart { color: #ff4444; }
 
-.title { position: absolute; left: 50%; top: var(--title-middle); width: var(--title-width); height: var(--title-height); margin: calc(var(--title-height) / -2) 0 0 calc(var(--title-width) / -2); transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease); pointer-events: none; }
+.title { position: absolute; left: var(--title-across); top: var(--title-middle); width: var(--title-width); height: var(--title-height); margin: calc(var(--title-height) / -2) 0 0 calc(var(--title-width) / -2); transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease); pointer-events: none; }
 .on .title { transform: translate(var(--title-x), var(--title-y)) scale(var(--title-grow)); }
 .title img { display: block; width: 100%; height: 100%; }
 .title img:not([src]) { visibility: hidden; }
+.title img.dark { filter: brightness(0) invert(1); }
 .words { display: flex; align-items: center; justify-content: center; text-align: center; font: var(--words) / 1 "Freeatre Title", sans-serif; text-transform: uppercase; color: #fff; }
 
 .controls { min-width: 0; }

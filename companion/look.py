@@ -18,7 +18,7 @@ CONTROLS = [
         ("spacing", "Space between cards", 28, 4, 80, "px"),
         ("height", "Height", 166, 130, 200, "% of width"),
         ("corners", "Corner roundness", 4, 0, 20, "%"),
-        ("art", "Picture", "poster", {"poster": "Poster", "backdrop": "Backdrop, with the floating title"}),
+        ("picture", "Picture", "clean", {"clean": "Text-free poster", "backdrop": "Backdrop", "poster": "Usual poster, no floating title"}),
     ]),
     ("Colours", [
         ("background", "Gradient", "#000000"),
@@ -53,6 +53,11 @@ DEFAULT = {name: control[2] for name, control in FLAT.items()}
 CHANGING_SECONDS = 600
 MAX_SAVED = 30
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+
+
+def check_admin(jellyfin):
+    if not (jellyfin.me().get("Policy") or {}).get("IsAdministrator"):
+        raise ApiError(403, "Only Jellyfin administrators can change how it looks")
 
 
 def clean(look):
@@ -111,15 +116,15 @@ class Looks:
             raise ApiError(500, "Couldn't save it. The companion's log has the details") from ex
         self.look, self.saved = look, saved
 
-    def for_tv(self):
-        return {"look": self.look, "changing": time.monotonic() - self.changed < CHANGING_SECONDS}
+    def for_tv(self, art_version):
+        return {"look": self.look, "art": art_version, "changing": time.monotonic() - self.changed < CHANGING_SECONDS}
 
     def for_page(self, jellyfin):
-        self.check(jellyfin)
+        check_admin(jellyfin)
         return {"look": self.look, "default": DEFAULT, "saved": self.saved, "controls": CONTROLS}
 
     def set_look(self, jellyfin, body):
-        self.check(jellyfin)
+        check_admin(jellyfin)
         look = clean(body.get("look"))
         with self.lock:
             self.store(look, self.saved)
@@ -128,7 +133,7 @@ class Looks:
 
     def set_saved(self, jellyfin, body):
         """Keep a look under a name, or forget it if there's no look"""
-        self.check(jellyfin)
+        check_admin(jellyfin)
         name = str(body.get("name") or "").strip()[:40]
         if not name:
             raise ApiError(400, "Give it a name")
@@ -140,12 +145,6 @@ class Looks:
                 saved[name] = clean(body["look"])
             self.store(self.look, saved)
             return {"saved": self.saved}
-
-    @staticmethod
-    def check(jellyfin):
-        if not (jellyfin.me().get("Policy") or {}).get("IsAdministrator"):
-            raise ApiError(403, "Only Jellyfin administrators can change how it looks")
-
 
 def examples(jellyfin, _):
     """A few things from Jellyfin to try a look on, that have all of their images"""

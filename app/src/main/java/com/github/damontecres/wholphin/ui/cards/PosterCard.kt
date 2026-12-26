@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -60,6 +63,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,14 +81,18 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
-import com.github.damontecres.wholphin.data.model.CardArt
+import com.github.damontecres.wholphin.data.model.CardArtwork
+import com.github.damontecres.wholphin.data.model.CardArtworkPart
+import com.github.damontecres.wholphin.data.model.CardArtworks
 import com.github.damontecres.wholphin.data.model.CardLook
+import com.github.damontecres.wholphin.data.model.CardPictureType
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.util.LocalInterfaceCustomization
 import org.jellyfin.sdk.model.api.ImageType
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private val TitleFont = FontFamily(Font(R.font.league_gothic))
@@ -136,23 +144,26 @@ fun PosterCard(
                 .aspectRatio(100f / look.height),
     ) {
         val imageUrlService = LocalImageUrlService.current
-        val picture =
-            remember(item, look.art, widthPx) {
-                if (widthPx <= 0) return@remember CardPicture(null, true)
-                val fillHeight = (widthPx * PICTURE_HEIGHT).toInt()
-                val backdrop =
-                    if (look.art == CardArt.BACKDROP) {
-                        imageUrlService.getItemImageUrl(item, ImageType.BACKDROP, widthPx, fillHeight)
-                    } else {
-                        null
-                    }
-                CardPicture(
-                    url = backdrop ?: imageUrlService.getItemImageUrl(item, ImageType.PRIMARY, widthPx, fillHeight),
-                    hasTitle = backdrop == null,
-                )
+        val artworks = LocalCardArtworks.current
+        val artwork = item?.let { artworks.items[it.id] }
+        // Best first, for when some can't be loaded
+        val pictures =
+            remember(item, look.picture, widthPx, artwork, artworks.base) {
+                if (item == null || widthPx <= 0) {
+                    listOf()
+                } else {
+                    choosePictures(
+                        type = look.picture,
+                        artwork = artwork,
+                        fileUrl = artworks::url,
+                        jellyfinUrl = { imageUrlService.getItemImageUrl(item, it, widthPx, (widthPx * PICTURE_HEIGHT).toInt()) },
+                    )
+                }
             }
-        var failed by remember(picture.url) { mutableStateOf(picture.url == null) }
-        val floating = item != null && widthPx > 0 && (!picture.hasTitle || failed)
+        var attempt by remember(pictures) { mutableIntStateOf(0) }
+        val picture = pictures.getOrNull(attempt)
+        val floating = item != null && widthPx > 0 && picture?.hasTitle != true
+        val framed = remember(picture) { picture?.part?.let { framePicture(it) } }
 
         Box(
             modifier =
@@ -195,7 +206,10 @@ fun PosterCard(
                                 }
                             }.background(colors.background)
                             .drawWithCache {
-                                val fade = Brush.verticalGradient(*look.fadeStops(floating, colors.background))
+                                val fade =
+                                    Brush.verticalGradient(
+                                        *look.fadeStops(floating, framed?.bottom ?: PICTURE_HEIGHT, colors.background),
+                                    )
                                 val stroke = look.borderWidth / 2f * density
                                 val corner = CornerRadius(max(0f, size.width * look.corners / 100 - stroke / 2))
                                 onDrawWithContent {
@@ -213,13 +227,20 @@ fun PosterCard(
                                 }
                             },
                 ) {
-                    AsyncImage(
-                        model = picture.url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onError = { failed = true },
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1 / PICTURE_HEIGHT),
-                    )
+                    if (picture != null) {
+                        AsyncImage(
+                            model = picture.url,
+                            contentDescription = null,
+                            contentScale = if (framed == null) ContentScale.Crop else ContentScale.FillBounds,
+                            onError = { attempt++ },
+                            modifier =
+                                if (framed == null) {
+                                    Modifier.fillMaxWidth().aspectRatio(1 / PICTURE_HEIGHT)
+                                } else {
+                                    Modifier.framed(framed)
+                                },
+                        )
+                    }
                 }
             }
             if (item != null) {
@@ -241,6 +262,7 @@ fun PosterCard(
         if (floating) {
             FloatingTitle(
                 item = item,
+                artwork = artwork,
                 look = look,
                 width = width,
                 height = height,
@@ -252,10 +274,81 @@ fun PosterCard(
     }
 }
 
-private data class CardPicture(
-    val url: String?,
+/**
+ * The companion's images for cards. Items that aren't here use Jellyfin's.
+ */
+val LocalCardArtworks = compositionLocalOf { CardArtworks() }
+
+/**
+ * @param hasTitle whether it's printed on it
+ * @param part how to frame it, or null to fill the space
+ */
+internal data class CardPicture(
+    val url: String,
     val hasTitle: Boolean,
+    val part: CardArtworkPart? = null,
 )
+
+internal fun choosePictures(
+    type: CardPictureType,
+    artwork: CardArtwork?,
+    fileUrl: (CardArtworkPart) -> String?,
+    jellyfinUrl: (ImageType) -> String?,
+): List<CardPicture> =
+    buildList {
+        val part = artwork?.picture
+        if (part != null && (artwork.pictureChosen || type == CardPictureType.CLEAN)) {
+            fileUrl(part)?.let { add(CardPicture(it, false, part)) }
+        }
+        if (type == CardPictureType.BACKDROP) {
+            jellyfinUrl(ImageType.BACKDROP)?.let { add(CardPicture(it, false)) }
+        }
+        jellyfinUrl(ImageType.PRIMARY)?.let { add(CardPicture(it, true)) }
+    }
+
+/**
+ * Where a picture goes, as parts of the card's width
+ */
+internal data class FramedPicture(
+    val width: Float,
+    val height: Float,
+    val left: Float,
+    val top: Float,
+) {
+    val bottom get() = top + height
+}
+
+/**
+ * Pictures cover the space above the fade, then move and zoom from there, but never leave a gap at the top or sides
+ */
+internal fun framePicture(part: CardArtworkPart): FramedPicture {
+    val ratio = part.ratio.coerceIn(.05f, 50f)
+    val cover = max(1f, PICTURE_HEIGHT * ratio)
+    val least = max(1 / cover, LEAST_HEIGHT * ratio / cover)
+    val width = cover * part.zoom.coerceIn(least, max(least, 10f))
+    val height = width / ratio
+    return FramedPicture(
+        width = width,
+        height = height,
+        left = min(0f, max(1 - width, (1 - width) / 2 + part.x)),
+        top = min(0f, max(LEAST_HEIGHT - height, (PICTURE_HEIGHT - height) / 2 + part.y)),
+    )
+}
+
+/** Where a picture can end at the soonest */
+private const val LEAST_HEIGHT = .9f
+
+private fun Modifier.framed(picture: FramedPicture) =
+    layout { measurable, constraints ->
+        val card = constraints.maxWidth
+        val placeable =
+            measurable.measure(
+                Constraints.fixed((card * picture.width).roundToInt(), (card * picture.height).roundToInt()),
+            )
+        layout(card, constraints.maxHeight) {
+            placeable.place((card * picture.left).roundToInt(), (card * picture.top).roundToInt())
+        }
+    }
 
 private class LookColors(
     look: CardLook,
@@ -277,9 +370,14 @@ private class LookColors(
 
 /**
  * Where the picture fades into the background. Posters have a title near the bottom, so they only fade at the very end.
+ *
+ * @param pictureBottom as a part of the card's width
  */
-internal fun CardLook.fadeRange(floating: Boolean): Pair<Float, Float> {
-    val bottom = min(1f, PICTURE_HEIGHT * 100 / height)
+internal fun CardLook.fadeRange(
+    floating: Boolean,
+    pictureBottom: Float = PICTURE_HEIGHT,
+): Pair<Float, Float> {
+    val bottom = min(1f, pictureBottom * 100 / height)
     val end = if (floating) min(bottom, max(fadeEnd, fadeStart + 1) / 100f) else bottom
     val start = min(if (floating) fadeStart / 100f else bottom - .2f, end - .01f)
     return start.coerceAtLeast(0f) to end
@@ -287,9 +385,10 @@ internal fun CardLook.fadeRange(floating: Boolean): Pair<Float, Float> {
 
 private fun CardLook.fadeStops(
     floating: Boolean,
+    pictureBottom: Float,
     color: Color,
 ): Array<Pair<Float, Color>> {
-    val (start, end) = fadeRange(floating)
+    val (start, end) = fadeRange(floating, pictureBottom)
     return arrayOf(start to color.copy(alpha = 0f), end to color)
 }
 
@@ -336,6 +435,7 @@ private fun Modifier.fadeMissing(
 @Composable
 private fun FloatingTitle(
     item: BaseItem,
+    artwork: CardArtwork?,
     look: CardLook,
     width: Dp,
     height: Dp,
@@ -343,36 +443,49 @@ private fun FloatingTitle(
     growth: State<Float>,
     onDark: Boolean,
 ) {
+    val chosen = artwork?.title?.takeIf { artwork.titleChosen }
+    if (chosen?.use == "none") return
+
     val context = LocalContext.current
+    val artworks = LocalCardArtworks.current
     val imageUrlService = LocalImageUrlService.current
     val pixels = with(LocalDensity.current) { width.roundToPx() }
-    val url =
-        remember(item, pixels, look.titleGrow) {
-            if (item.wanted != null || ImageType.LOGO in item.data.imageTags.orEmpty()) {
-                // As big as it gets, so that it stays sharp
-                imageUrlService.getItemImageUrl(item, ImageType.LOGO, fillWidth = (pixels * (1.04f + look.titleGrow / 100f)).toInt())
-            } else {
-                null
+    // Best first, for when some can't be loaded. It's written if they all can't.
+    val urls =
+        remember(item, artwork?.title, chosen, artworks.base, pixels, look.titleGrow) {
+            buildList {
+                if (chosen?.use == "words") return@buildList
+                chosen?.let(artworks::url)?.let { add(it) }
+                if (item.wanted != null || ImageType.LOGO in item.data.imageTags.orEmpty()) {
+                    // As big as it gets, so that it stays sharp
+                    imageUrlService
+                        .getItemImageUrl(item, ImageType.LOGO, fillWidth = (pixels * (1.04f + look.titleGrow / 100f)).toInt())
+                        ?.let { add(it) }
+                }
+                if (chosen == null) artwork?.title?.let(artworks::url)?.let { add(it) }
             }
         }
+    var attempt by remember(urls) { mutableIntStateOf(0) }
+    val url = urls.getOrNull(attempt)
     var details by remember(url) { mutableStateOf(url?.let { titleDetails.get(it) }) }
-    var failed by remember(url) { mutableStateOf(url == null) }
-    val ratio = if (failed) WORDS_RATIO else details?.ratio ?: 2f
+    val ratio = if (url == null) WORDS_RATIO else details?.ratio ?: 2f
 
-    val titleWidth = width * look.titleWidth(ratio)
+    val titleWidth = width * look.titleWidth(ratio) * (chosen?.zoom?.coerceIn(.1f, 5f) ?: 1f)
     val titleHeight = titleWidth / ratio
-    val middle = height * look.titlePosition / 100
+    val aside = width * (chosen?.x?.coerceIn(-2f, 2f) ?: 0f)
+    val middle = height * look.titlePosition / 100 + width * (chosen?.y?.coerceIn(-2f, 2f) ?: 0f)
     val scale = 1f + look.titleGrow / 100f
     // Keep it on the screen at either end
     val over = ((titleWidth * scale - width * (1f + look.cardGrow / 100f)) / 2).coerceAtLeast(0.dp)
     // Follow the card as it grows from its own middle
+    val across = over * edge + aside * (look.cardGrow / 100f)
     val down = (middle - height / 2) * (look.cardGrow / 100f)
 
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier
-                .offset(y = middle - titleHeight / 2)
+                .offset(x = aside, y = middle - titleHeight / 2)
                 // Centred on the card, even if it's wider
                 .fillMaxWidth()
                 .wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
@@ -380,7 +493,7 @@ private fun FloatingTitle(
                     val now = 1f + (scale - 1f) * growth.value
                     scaleX = now
                     scaleY = now
-                    translationX = over.toPx() * edge * growth.value
+                    translationX = across.toPx() * growth.value
                     translationY = down.toPx() * growth.value
                     // Here rather than with fadeMissing, which would cut off what's outside the card
                     if (item.wanted != null) alpha = lerp(MISSING_TEXT_ALPHA, 1f, growth.value)
@@ -388,7 +501,7 @@ private fun FloatingTitle(
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }.requiredSize(titleWidth, titleHeight),
     ) {
-        if (failed) {
+        if (url == null) {
             BasicText(
                 text = item.title.orEmpty().uppercase(),
                 style =
@@ -401,8 +514,7 @@ private fun FloatingTitle(
                 autoSize =
                     TextAutoSize.StepBased(
                         minFontSize = 5.sp,
-                        maxFontSize =
-                            with(LocalDensity.current) { (titleHeight * .68f).toSp() }.takeIf { it > 5.sp } ?: 6.sp,
+                        maxFontSize = with(LocalDensity.current) { (titleHeight * .68f).toSp() }.takeIf { it > 5.sp } ?: 6.sp,
                         stepSize = 1.sp,
                     ),
                 modifier = Modifier.fillMaxWidth(),
@@ -428,10 +540,10 @@ private fun FloatingTitle(
                             TitleDetails(
                                 ratio = if (image.height > 0) image.width.toFloat() / image.height else 2f,
                                 dark = isDark(image.toBitmap()),
-                            ).also { found -> url?.let { key -> titleDetails.put(key, found) } }
+                            ).also { found -> titleDetails.put(url, found) }
                     }
                 },
-                onError = { failed = true },
+                onError = { attempt++ },
                 modifier = Modifier.fillMaxSize(),
             )
         }

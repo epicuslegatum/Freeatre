@@ -64,10 +64,27 @@ SETTINGS
 fi
 chmod 600 "$settings"
 
+# Added after the others, so ask anyone who installed before then too
+if ! grep -q '^TMDB_KEY=.' "$settings"; then
+  echo "A free TMDB key lets it find text-free posters. Get one at https://www.themoviedb.org/settings/api"
+  while true; do
+    read -rsp "TMDB API key (leave blank to skip for now): " tmdb_key
+    echo
+    [[ $tmdb_key =~ ^[A-Za-z0-9._-]*$ ]] && break
+    echo "Keys are only letters, numbers, dots, dashes and underscores" >&2
+  done
+  if [[ -n $tmdb_key ]]; then
+    sed -i '/^TMDB_KEY=/d' "$settings"
+    # In case the last line has no line break
+    [[ -z $(tail -c1 "$settings") ]] || echo >> "$settings"
+    echo "TMDB_KEY=$tmdb_key" >> "$settings"
+  fi
+fi
+
 id freeatre &> /dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin freeatre
 
 install -d "$target/web"
-install -m 644 "$here"/{common,front,lists,look,wanted,worker}.py "$target/"
+install -m 644 "$here"/{art,common,front,lists,look,wanted,worker}.py "$target/"
 install -m 644 "$here"/web/* "$target/web/"
 
 sandbox="User=freeatre
@@ -88,7 +105,7 @@ StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=$settings
-UnsetEnvironment=SONARR_KEY RADARR_KEY
+UnsetEnvironment=SONARR_KEY RADARR_KEY TMDB_KEY
 ExecStart=/usr/bin/python3 $target/front.py --restart-file /run/freeatre/restart
 RuntimeDirectory=freeatre
 $sandbox

@@ -18,6 +18,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.android.androidDevice
@@ -110,8 +111,16 @@ object AppModule {
         .newBuilder()
         .addInterceptor {
             val request = it.request()
+            val current = serverRepository.current.value
+            // Images can come from elsewhere, such as TMDB, which shouldn't be able to sign in as this user
+            val isServer =
+                current
+                    ?.server
+                    ?.url
+                    ?.toHttpUrlOrNull()
+                    ?.let { server -> server.host == request.url.host && server.port == request.url.port } == true
             val newRequest =
-                serverRepository.current.value?.user?.accessToken?.decrypted?.let { token ->
+                current?.user?.accessToken?.decrypted?.takeIf { isServer }?.let { token ->
                     request
                         .newBuilder()
                         .addHeader(

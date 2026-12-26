@@ -13,6 +13,7 @@ import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 
+import art
 import lists
 import look
 from common import ApiError, Handler, as_user
@@ -29,7 +30,6 @@ ROUTES = [
     ("POST", re.compile(r"/api/search"), lists.search),
     ("POST", re.compile(r"/api/match"), lambda jellyfin, body: lists.match_text(jellyfin, str(body.get("text", "")))),
     ("POST", re.compile(r"/api/export"), lists.export_playlist),
-    ("GET", re.compile(r"/api/look/examples"), look.examples),
     ("GET", re.compile(rf"/api/look/image/{ID}/(Primary|Backdrop|Logo)"), look.image),
 ]
 
@@ -38,20 +38,35 @@ class WorkerHandler(Handler):
     jellyfin_url = ""
     wanted = Wanted(Arr("Sonarr", "", ""), Arr("Radarr", "", ""))
     looks = look.Looks()
+    art = art.Art(wanted=wanted)
 
     def route(self):
         body = self.read_body()
         if self.path == "/health":
             return self.wanted.status()
+        found = re.fullmatch(r"/api/art/file/([0-9a-f]{32}\.(?:jpg|png))", self.path)
+        if found and self.command == "GET":
+            # Without signing in, since the names can't be guessed and they're mostly public posters
+            return self.art.read(found[1])
         jellyfin = as_user(self.jellyfin_url, self.headers)
         looks = {
-            ("GET", "/api/look"): self.looks.for_tv,
+            ("GET", "/api/look"): lambda: self.looks.for_tv(self.art.version),
             ("GET", "/api/look/edit"): lambda: self.looks.for_page(jellyfin),
             ("PUT", "/api/look"): lambda: self.looks.set_look(jellyfin, body),
             ("PUT", "/api/look/saved"): lambda: self.looks.set_saved(jellyfin, body),
+            ("GET", "/api/art"): lambda: self.art.for_tv(jellyfin),
+            ("GET", "/api/art/list"): lambda: self.art.for_page(jellyfin),
+            ("POST", "/api/art/fetch"): lambda: self.art.fetch(jellyfin, body),
+            ("POST", "/api/art/upload"): lambda: self.art.upload(jellyfin, body),
         }.get((self.command, self.path))
         if looks:
             return looks()
+        found = re.fullmatch(rf"/api/art/item/{ID}", self.path)
+        if found and self.command in ("GET", "PUT"):
+            return (self.art.one if self.command == "GET" else self.art.choose)(jellyfin, body, found[1])
+        if self.path == "/api/look/examples" and self.command == "GET":
+            entries = self.art.for_tv(jellyfin)["items"]
+            return [{**item, "art": entries.get(item["id"], {})} for item in look.examples(jellyfin, body)]
         if self.command == "GET":
             if self.path == "/api/wanted/coming-soon":
                 return self.wanted.coming_soon(jellyfin)
@@ -106,9 +121,11 @@ def main():
     )
     # Set by systemd, see StateDirectory in install.sh
     WorkerHandler.looks = look.Looks(env.get("STATE_DIRECTORY"))
+    WorkerHandler.art = art.Art(env.get("STATE_DIRECTORY"), art.Tmdb(env.get("TMDB_KEY")), WorkerHandler.wanted)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), WorkerHandler)
     server.daemon_threads = True
     threading.Thread(target=WorkerHandler.wanted.run, daemon=True).start()
+    threading.Thread(target=WorkerHandler.art.run, daemon=True).start()
     threading.Thread(target=watchdog, args=(args.port,), daemon=True).start()
     notify("READY=1")
     server.serve_forever()

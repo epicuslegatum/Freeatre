@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,6 +63,7 @@ import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.cards.GridCard
+import com.github.damontecres.wholphin.ui.cards.LocalCardArtworks
 import com.github.damontecres.wholphin.ui.cards.PosterCard
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.data.letterPosition
@@ -809,6 +811,7 @@ class CollectionFolderViewModel
 
         /** How cards look, if this page follows that */
         val look = cardLookService.look
+        val artwork = cardLookService.artwork
         private val followsLook = defaultViewOptions == ViewOptionsLibrary
         private var lookJob: Job? = null
 
@@ -982,6 +985,7 @@ fun CollectionFolderView(
 ) {
     val state by viewModel.state.collectAsState()
     val look by viewModel.look.collectAsState()
+    val artwork by viewModel.artwork.collectAsState()
     LifecycleResumeEffect(itemId) {
         viewModel.onResumePage()
 
@@ -989,29 +993,31 @@ fun CollectionFolderView(
             viewModel.release()
         }
     }
-    CollectionFolderViewContent(
-        preferences = preferences,
-        state = state,
-        savedPosition = viewModel.position,
-        itemId = itemId,
-        initialFilter = initialFilter,
-        recursive = recursive,
-        actions = actions,
-        sortOptions = sortOptions,
-        playEnabled = playEnabled,
-        defaultViewOptions = defaultViewOptions,
-        viewActions = viewModel,
-        modifier = modifier,
-        provider = viewModel,
-        showTitle = showTitle,
-        positionCallback = { columns, index ->
-            viewModel.position = index
-            positionCallback?.invoke(columns, index)
-        },
-        filterOptions = filterOptions,
-        focusRequesterOnEmpty = focusRequesterOnEmpty,
-        look = look.takeIf { defaultViewOptions == ViewOptionsLibrary },
-    )
+    CompositionLocalProvider(LocalCardArtworks provides artwork) {
+        CollectionFolderViewContent(
+            preferences = preferences,
+            state = state,
+            savedPosition = viewModel.position,
+            itemId = itemId,
+            initialFilter = initialFilter,
+            recursive = recursive,
+            actions = actions,
+            sortOptions = sortOptions,
+            playEnabled = playEnabled,
+            defaultViewOptions = defaultViewOptions,
+            viewActions = viewModel,
+            modifier = modifier,
+            provider = viewModel,
+            showTitle = showTitle,
+            positionCallback = { columns, index ->
+                viewModel.position = index
+                positionCallback?.invoke(columns, index)
+            },
+            filterOptions = filterOptions,
+            focusRequesterOnEmpty = focusRequesterOnEmpty,
+            look = look.takeIf { defaultViewOptions == ViewOptionsLibrary },
+        )
+    }
 }
 
 interface CollectionFolderViewActions {

@@ -323,7 +323,7 @@ class Wanted:
             # anyone whose account is limited, such as a child's
             limited = policy.get("MaxParentalRating") is not None or bool(policy.get("AllowedTags") or policy.get("BlockUnratedItems"))
             items = jellyfin.items(
-                recursive="true", includeItemTypes="Series,Movie", fields="ProviderIds", enableImages="false", enableUserData="false"
+                recursive="true", includeItemTypes="Series,Movie", fields="ProviderIds", enableImageTypes="Logo", enableUserData="false"
             )
             return {"limited": limited, "library": Library(items)}
 

@@ -1,8 +1,12 @@
 """Run with: python3 -m unittest -v (from this folder)"""
 
+import base64
 import json
+import os
+import struct
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -13,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
+import art
 import common
 import front
 import lists
@@ -23,6 +28,39 @@ import worker
 
 def new_id(n):
     return uuid.UUID(int=n).hex
+
+
+def png(width, height, extra=b""):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height) + b"\x08\x06\0\0\0" + extra
+
+
+def jpeg(width, height, extra=b""):
+    return b"\xff\xd8\xff\xe0\0\x04ab\xff\xc0\0\x0b\x08" + struct.pack(">HH", height, width) + b"\x01\x01\x11\0" + extra
+
+
+class FakeTmdb(BaseHTTPRequestHandler):
+    asked = []
+    key = "k" * 32
+    images = {}
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        self.asked.append(path)
+        query = dict(urllib.parse.parse_qsl(query))
+        if path.startswith("/t/p/"):
+            return self.reply(200, png(500, 200, path.encode()) if path.endswith("png") else jpeg(500, 750, path.encode()))
+        if query.get("api_key") != self.key:
+            return self.reply(401)
+        if path == "/3/find/200":
+            return self.reply(200, {"tv_results": [{"id": 22}], "movie_results": []})
+        if path in self.images:
+            return self.reply(200, self.images[path])
+        return self.reply(404)
+
+    reply = None
+
+    def log_message(self, *_):
+        pass
 
 
 class FakeJellyfin(BaseHTTPRequestHandler):
@@ -105,6 +143,8 @@ class FakeJellyfin(BaseHTTPRequestHandler):
         if parts[0] == "Items" and len(parts) == 2 and parts[1] in self.library:
             return self.reply(200, self.library[parts[1]])
         if parts[0] == "Items" and parts[2:3] == ["Images"]:
+            if "format" in query:
+                return self.reply(200, png(300, 100) if parts[3] == "Logo" else jpeg(400, 600), "image/x")
             return self.reply(200, self.image, "image/webp" if parts[3] == "Logo" else "text/html")
         if path == "/Items":
             if query["includeItemTypes"] == "Playlist":
@@ -154,6 +194,9 @@ class FakeJellyfin(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+FakeTmdb.reply = lambda self, status, data=None: FakeJellyfin.reply(self, status, data)
 
 
 def serve(handler, port=0):
@@ -530,7 +573,7 @@ class LookTest(CompanionTest):
         FakeJellyfin.policy = {"IsAdministrator": True}
 
     def test_changing_it(self):
-        self.assertEqual({"look": look.DEFAULT, "changing": False}, self.call("GET", "/api/look")[1])
+        self.assertEqual((look.DEFAULT, False), tuple(self.call("GET", "/api/look")[1][k] for k in ("look", "changing")))
         self.assertEqual(200, self.call("PUT", "/api/look", {"look": {**look.DEFAULT, "columns": 12, "border": "#ffffff"}})[0])
         now = self.call("GET", "/api/look")[1]
         self.assertEqual((12, "#ffffff", True), (now["look"]["columns"], now["look"]["border"], now["changing"]))
@@ -545,7 +588,7 @@ class LookTest(CompanionTest):
         self.assertEqual(403, self.call("PUT", "/api/look/saved", {"name": "a", "look": look.DEFAULT})[0])
 
     def test_refuses_what_makes_no_sense(self):
-        for bad in ({"columns": 0}, {"columns": "8"}, {"columns": True}, {"border": "red"}, {"border": "#ffffff;"}, {"art": "x"}, {"new": 1}, None):
+        for bad in ({"columns": 0}, {"columns": "8"}, {"columns": True}, {"border": "red"}, {"border": "#ffffff;"}, {"picture": "x"}, {"new": 1}, None):
             self.assertEqual(400, self.call("PUT", "/api/look", {"look": bad})[0], bad)
 
     def test_saved_looks(self):
@@ -568,6 +611,156 @@ class LookTest(CompanionTest):
             self.assertEqual(("image/webp", FakeJellyfin.image), (response.headers["Content-Type"], response.read()))
         self.assertEqual(502, self.call("GET", f"/api/look/image/{new_id(500)}/Primary")[0])
         self.assertEqual(404, self.call("GET", f"/api/look/image/{new_id(500)}/Other")[0])
+
+
+class ArtTest(CompanionTest):
+    FILM = "/3/movie/500/images"
+
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        for name in ("art", "wanted"):
+            self.addCleanup(setattr, worker.WorkerHandler, name, getattr(worker.WorkerHandler, name))
+        self.tmdb = serve(FakeTmdb)
+        self.addCleanup(self.tmdb.server_close)
+        self.addCleanup(self.tmdb.shutdown)
+        FakeTmdb.asked = []
+        poster = {"aspect_ratio": 0.667}
+        FakeTmdb.images = {
+            self.FILM: {
+                "posters": [
+                    {"file_path": "/text.jpg", "iso_639_1": "en", **poster},
+                    {"file_path": "/clean.jpg", "iso_639_1": None, **poster},
+                    {"file_path": "/../x.jpg", "iso_639_1": None, **poster},
+                ],
+                "logos": [
+                    {"file_path": "/any.png", "iso_639_1": None, "aspect_ratio": 2.5},
+                    {"file_path": "/logo.svg", "iso_639_1": "en", "aspect_ratio": 2.5},
+                    {"file_path": "/logo.png", "iso_639_1": "en", "aspect_ratio": 2.5},
+                ],
+                "backdrops": [{"file_path": "/wide.jpg", "iso_639_1": None, "aspect_ratio": 1.778}],
+            },
+            "/3/tv/22/images": {"posters": [], "logos": [], "backdrops": []},
+        }
+        worker.WorkerHandler.wanted = wanted.Wanted(wanted.Arr("Sonarr", "", ""), wanted.Arr("Radarr", "", ""))
+        worker.WorkerHandler.art = self.art = self.create()
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        self.film = new_id(500)
+
+    def create(self, key=FakeTmdb.key):
+        tmdb = art.Tmdb(key)
+        tmdb.api, tmdb.images = (f"http://127.0.0.1:{self.tmdb.server_port}/{p}" for p in ("3", "t/p"))
+        return art.Art(self.folder.name, tmdb, worker.WorkerHandler.wanted)
+
+    def find_all(self):
+        self.call("GET", "/api/art")
+        for key, job in list(self.art.waiting.items()):
+            try:
+                self.art.look_for(key, *job)
+            except common.ApiError:
+                self.art.found[key] = {"checked": time.time(), "picture": None, "title": None}
+        self.art.waiting.clear()
+
+    def test_finds_them(self):
+        self.find_all()
+        items = self.call("GET", "/api/art")[1]["items"]
+        self.assertEqual([self.film], list(items))
+        self.assertEqual({"p", "t"}, set(items[self.film]))
+        self.assertIn("/t/p/w500/clean.jpg", FakeTmdb.asked)
+        self.assertIn("/t/p/w500/logo.png", FakeTmdb.asked)
+        self.assertIn("/3/find/200", FakeTmdb.asked)
+        self.assertEqual({}, self.art.waiting)
+        # Anyone can load the image
+        self.headers = {}
+        request = f"http://127.0.0.1:{self.server.server_port}/api/art/file/{items[self.film]['p']['file']}"
+        with common.Jellyfin.opener.open(request) as response:
+            self.assertEqual(jpeg(500, 750, b"/t/p/w500/clean.jpg"), response.read())
+            self.assertEqual(("image/jpeg", common.FOREVER), (response.headers["Content-Type"], response.headers["Cache-Control"]))
+
+    def test_runs_by_itself(self):
+        threading.Thread(target=self.art.run, daemon=True).start()
+        version = self.call("GET", "/api/look")[1]["art"]
+        self.call("GET", "/api/art")
+        for _ in range(100):
+            if self.call("GET", "/api/look")[1]["art"] != version:
+                break
+            time.sleep(0.05)
+        self.assertIn("p", self.call("GET", "/api/art")[1]["items"][self.film])
+        self.assertEqual(self.art.found, self.create().found)
+
+    def test_missing_films(self):
+        source = {**film(90, "Later"), "tmdbId": 500}
+        worker.WorkerHandler.wanted.films = {90: source}
+        FakeJellyfin.library.pop(self.film)
+        self.find_all()
+        self.assertEqual([wanted.stable_id("film", 90)], list(self.call("GET", "/api/art")[1]["items"]))
+        FakeJellyfin.policy = {"MaxParentalRating": 12}
+        worker.WorkerHandler.wanted.people.clear()
+        self.assertEqual({}, self.call("GET", "/api/art")[1]["items"])
+
+    def test_choosing(self):
+        details = self.call("GET", f"/api/art/item/{self.film}")[1]
+        self.assertEqual(["/clean.jpg"], [i["path"] for i in details["options"]["clean"]])
+        self.assertEqual(["/logo.png", "/any.png"], [i["path"] for i in details["options"]["titles"]])
+        self.assertEqual((0.6667, 3), (details["jellyfin"]["poster"]["ratio"], details["jellyfin"]["title"]["ratio"]))
+        picture = self.call("POST", "/api/art/fetch", {"kind": "backdrop", "path": "/wide.jpg"})[1]
+        picture |= {"x": 0.25, "y": -0.1, "zoom": 1.5}
+        result = self.call("PUT", f"/api/art/item/{self.film}", {"picture": picture, "title": {"use": "words"}})
+        self.assertEqual((200, picture, "words", ["p", "t"]), (result[0], result[1]["p"], result[1]["t"]["use"], result[1]["c"]))
+        # Kept, and more important than what's found
+        self.art = worker.WorkerHandler.art = self.create()
+        self.find_all()
+        self.assertEqual(picture, self.call("GET", "/api/art")[1]["items"][self.film]["p"])
+        self.call("PUT", f"/api/art/item/{self.film}", {})
+        self.assertNotIn("c", self.call("GET", "/api/art")[1]["items"][self.film])
+
+    def test_uploading(self):
+        data = base64.b64encode(png(100, 50)).decode()
+        self.assertEqual(2, self.call("POST", "/api/art/upload", {"data": data})[1]["ratio"])
+        for bad in ("!", base64.b64encode(b"<svg/>").decode(), base64.b64encode(png(0, 5)).decode()):
+            self.assertEqual(400, self.call("POST", "/api/art/upload", {"data": bad})[0])
+
+    def test_refuses_what_makes_no_sense(self):
+        for path in ("/../x.jpg", "http://x/y.jpg", "/a.svg", None):
+            self.assertEqual(400, self.call("POST", "/api/art/fetch", {"kind": "picture", "path": path})[0])
+        good = self.call("POST", "/api/art/fetch", {"kind": "picture", "path": "/clean.jpg"})[1]
+        for change in ({"file": "../art.json"}, {"file": "a" * 32 + ".jpg"}, {"zoom": 0}, {"x": "1"}, {"x": True}):
+            self.assertEqual(400, self.call("PUT", f"/api/art/item/{self.film}", {"picture": {**good, **change}})[0], change)
+        self.assertEqual(404, self.call("PUT", f"/api/art/item/{new_id(77)}", {"picture": good})[0])
+        self.assertEqual(404, self.call("GET", "/api/art/file/" + "a" * 32 + ".jpg")[0])
+
+    def test_only_administrators(self):
+        FakeJellyfin.policy = {}
+        self.assertEqual(200, self.call("GET", "/api/art")[0])
+        for call in (("GET", "/api/art/list"), ("GET", f"/api/art/item/{self.film}"), ("PUT", f"/api/art/item/{self.film}", {}),
+                     ("POST", "/api/art/fetch", {}), ("POST", "/api/art/upload", {})):  # fmt: skip
+            self.assertEqual(403, self.call(*call)[0], call)
+
+    def test_without_a_key(self):
+        worker.WorkerHandler.art = self.create("")
+        result = self.call("GET", "/api/art/list")[1]
+        self.assertEqual((False, 0), (result["ready"], result["waiting"]))
+        self.assertIn("no TMDB key", self.call("GET", f"/api/art/item/{self.film}")[1]["problem"])
+        worker.WorkerHandler.art = self.create("wrong")
+        self.assertIn("doesn't accept", self.call("GET", f"/api/art/item/{self.film}")[1]["problem"])
+
+    def test_deletes_what_nothing_uses(self):
+        self.find_all()
+        old = self.art.keep(png(7, 7))["file"]
+        new = self.art.keep(png(8, 8))["file"]
+        for path in self.art.folder.iterdir():
+            if path.name != new:
+                os.utime(path, (1, 1))
+        self.art.tidy_up()
+        left = {p.name for p in self.art.folder.iterdir()}
+        self.assertNotIn(old, left)
+        self.assertEqual(3, len(left))
+
+    def test_keeps_a_broken_file(self):
+        Path(self.folder.name, "art.json").write_text("{")
+        self.assertEqual({}, self.create().chosen)
+        self.assertTrue(Path(self.folder.name, "art.json.broken").exists())
 
 
 if __name__ == "__main__":
