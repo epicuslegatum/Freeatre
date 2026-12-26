@@ -1,9 +1,11 @@
 # Freeatre companion
 
-Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It does two things:
+Runs on the home server alongside Jellyfin, and needs nothing but Python 3. It does three things:
 
 - A web page for building watch orders on a phone or PC
 - Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It only reads from them, every 15 minutes.
+
+- A web page for changing how cards look on the TV app, with a preview. Only Jellyfin administrators can use it, and it changes for everyone. It's kept in `/var/lib/freeatre-companion`.
 
 ## Install or update
 

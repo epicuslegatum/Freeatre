@@ -7,7 +7,7 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
 
-VERSION = "0.2"
+VERSION = "0.3"
 MAX_BODY = 2 * 1024 * 1024
 
 
@@ -16,6 +16,14 @@ class ApiError(Exception):
         super().__init__(message)
         self.status = status
         self.message = message
+
+
+class Raw:
+    """An answer that isn't JSON, such as an image"""
+
+    def __init__(self, data, content_type):
+        self.data = data
+        self.content_type = content_type
 
 
 class Jellyfin:
@@ -30,6 +38,14 @@ class Jellyfin:
         self.user = user
 
     def call(self, method, path, query=None, body=None):
+        data, _ = self.send(method, path, query, body)
+        return json.loads(data) if data else None
+
+    def download(self, path, query=None):
+        return self.send("GET", path, query, accept="image/*")
+
+    def send(self, method, path, query=None, body=None, accept="application/json"):
+        """Returns the response and its type"""
         params = {"Client": "Freeatre Companion", "Version": VERSION, "DeviceId": "freeatre-companion", "Device": "Web"}
         if self.token:
             params["Token"] = self.token
@@ -41,11 +57,11 @@ class Jellyfin:
             url,
             method=method,
             data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": header, "Content-Type": "application/json", "Accept": "application/json"},
+            headers={"Authorization": header, "Content-Type": "application/json", "Accept": accept},
         )
         try:
             with self.opener.open(request, timeout=60) as response:
-                data = response.read()
+                return response.read(), response.headers.get_content_type()
         except urllib.error.HTTPError as ex:
             messages = {
                 401: "Sign in again",
@@ -56,7 +72,6 @@ class Jellyfin:
             raise ApiError(status, messages.get(ex.code, f"Jellyfin returned an error ({ex.code})")) from ex
         except (urllib.error.URLError, OSError) as ex:
             raise ApiError(502, "Can't reach Jellyfin. Check that it's running and that the companion has the right address") from ex
-        return json.loads(data) if data else None
 
     def items(self, **query):
         return self.call("GET", "/Items", {"userId": self.user, **query})["Items"]
@@ -121,7 +136,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def api(self):
         try:
-            self.reply_json(200, self.route())
+            result = self.route()
+            if isinstance(result, Raw):
+                self.reply(200, result.data, result.content_type)
+            else:
+                self.reply_json(200, result)
         except ApiError as ex:
             self.reply_json(ex.status, {"error": ex.message})
         except (KeyError, TypeError, ValueError, AttributeError) as ex:
@@ -156,10 +175,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, data, content_type):
         self.send_response(status)
-        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
+        self.send_header("Content-Type", content_type if content_type.startswith(("image/", "font/")) else f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()

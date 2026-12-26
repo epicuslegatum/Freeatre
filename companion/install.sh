@@ -67,7 +67,7 @@ chmod 600 "$settings"
 id freeatre &> /dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin freeatre
 
 install -d "$target/web"
-install -m 644 "$here"/{common,front,lists,wanted,worker}.py "$target/"
+install -m 644 "$here"/{common,front,lists,look,wanted,worker}.py "$target/"
 install -m 644 "$here"/web/* "$target/web/"
 
 sandbox="User=freeatre
@@ -107,6 +107,7 @@ StartLimitIntervalSec=0
 Type=notify
 EnvironmentFile=$settings
 ExecStart=/usr/bin/python3 $target/worker.py
+StateDirectory=freeatre-companion
 WatchdogSec=90
 TimeoutStopSec=10
 $sandbox

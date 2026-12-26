@@ -1,0 +1,61 @@
+@font-face { font-family: "Freeatre Title"; src: url("/title.woff2") format("woff2"); }
+
+main.wide { max-width: 110rem; }
+.look { display: grid; gap: 1rem 2rem; margin-top: 1rem; }
+.preview { position: sticky; top: 0; z-index: 2; background: var(--velvet); padding-bottom: .5rem; min-width: 0; }
+.screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .25rem; background: #14121a; }
+.stage { position: absolute; width: 1920px; height: 1080px; transform-origin: 0 0; transition: transform .2s ease-out; }
+.heading { position: absolute; left: 128px; top: 96px; font-size: 40px; color: #cdc5d8; }
+.preview .bar { margin-top: .5rem; }
+.hint { flex: 1; min-width: 14rem; margin: 0; font-size: .875rem; }
+[aria-pressed=true].use, .preview [aria-pressed=true] { background: var(--ticket); color: var(--velvet); }
+
+.card { position: absolute; left: var(--x); top: var(--y); width: var(--width); height: var(--height); cursor: pointer; }
+.card.on { z-index: 1; }
+.card *, .card { --ease: cubic-bezier(0, 0, .2, 1); }
+.body { position: absolute; inset: 0; border-radius: var(--corner); transition: transform var(--speed) var(--ease), box-shadow var(--speed) var(--ease); }
+.on .body { transform: scale(var(--grow)); box-shadow: var(--glow); }
+.solid { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--background); transition: opacity var(--speed) var(--ease); }
+.solid img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; }
+.solid img:not([src]) { visibility: hidden; }
+.fade { position: absolute; inset: 0; background: linear-gradient(color-mix(in srgb, var(--background) 0%, transparent) var(--start), var(--background) var(--end)); }
+.edge { position: absolute; inset: 0; border: var(--thickness) solid var(--border); border-radius: inherit; transition: border-color var(--speed) var(--ease); }
+.on .edge { border-color: var(--selected); }
+.missing .solid { opacity: var(--missing); }
+.missing.on .solid { opacity: var(--landed); }
+.missing .tags, .missing .title { opacity: .5; }
+.missing.on .tags, .missing.on .title { opacity: 1; }
+
+.tags { position: absolute; inset: auto 0 var(--below); display: flex; justify-content: center; align-items: center; gap: var(--between); font-size: var(--tag); line-height: 1.2; color: #e6e0e9; white-space: nowrap; }
+.tags svg { width: 1.2em; height: 1.2em; color: var(--selected); stroke-width: 3; }
+.left { padding: 0 .4em; border-radius: .3em; background: rgb(255 255 255 / .18); }
+.heart { color: #ff4444; }
+
+.title { position: absolute; left: 50%; top: var(--title-middle); width: var(--title-width); height: var(--title-height); margin: calc(var(--title-height) / -2) 0 0 calc(var(--title-width) / -2); transition: transform var(--speed) var(--ease), opacity var(--speed) var(--ease); pointer-events: none; }
+.on .title { transform: translate(var(--title-x), var(--title-y)) scale(var(--title-grow)); }
+.title img { display: block; width: 100%; height: 100%; }
+.title img:not([src]) { visibility: hidden; }
+.words { display: flex; align-items: center; justify-content: center; text-align: center; font: var(--words) / 1 "Freeatre Title", sans-serif; text-transform: uppercase; color: #fff; }
+
+.controls { min-width: 0; }
+.saved { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.saved > span { display: flex; }
+fieldset { border: 0; border-top: 1px solid var(--fold); margin: 0; padding: .75rem 0 1rem; min-width: 0; }
+legend { font-weight: 600; padding: 0 .75rem 0 0; }
+.control { display: grid; grid-template-columns: 9.5rem 1fr 4.5rem 5.5rem; align-items: center; gap: .75rem; min-height: 2.75rem; margin: 0; }
+.control > span { margin: 0; }
+label.control { grid-template-columns: 9.5rem 1fr; }
+.control input[type=color] { width: 5rem; padding: .25rem; }
+.control input[type=range] { padding: 0; accent-color: var(--lamp); background: none; border: 0; min-width: 0; }
+.control input[type=number] { padding: .25rem .5rem; min-height: 2.25rem; }
+.unit { font-size: .875rem; }
+main.wide .dock .bar { max-width: 108rem; }
+@media (min-width: 64rem) {
+  .look { grid-template-columns: minmax(0, 1fr) 29rem; align-items: start; }
+  .preview { top: 1rem; }
+}
+@media (max-width: 40rem) {
+  .control { grid-template-columns: 1fr 4.5rem 5.5rem; gap: .25rem .75rem; margin-bottom: .5rem; }
+  .control > span:first-child { grid-column: 1 / -1; }
+  label.control { grid-template-columns: 1fr 1fr; }
+}

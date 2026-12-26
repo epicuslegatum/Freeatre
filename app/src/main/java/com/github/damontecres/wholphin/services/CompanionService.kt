@@ -104,6 +104,20 @@ class CompanionService
                 null
             }
 
+        /**
+         * How cards should look, or null if the companion can't say
+         */
+        suspend fun getLook(): String? {
+            if (avoidUntil?.hasNotPassedNow() == true) return null
+            return try {
+                request("api/look")
+            } catch (ex: IOException) {
+                // Not avoided afterwards, since older companions don't have this
+                Timber.w(ex, "Could not get look")
+                null
+            }
+        }
+
         suspend fun getStatus(): CompanionStatus =
             try {
                 val status = json.decodeFromString<StatusResponse>(request("control/status"))

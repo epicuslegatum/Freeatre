@@ -16,6 +16,7 @@ from unittest import mock
 import common
 import front
 import lists
+import look
 import wanted
 import worker
 
@@ -30,6 +31,7 @@ class FakeJellyfin(BaseHTTPRequestHandler):
     USER, PLAYLIST, SONGS = new_id(1), new_id(2), new_id(3)
     OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     other_prefs = {}
+    image = b"RIFF\x00\xff"
 
     @classmethod
     def reset(cls):
@@ -102,6 +104,8 @@ class FakeJellyfin(BaseHTTPRequestHandler):
             return self.reply(200, {"Id": self.TV, "CollectionType": "tvshows"})
         if parts[0] == "Items" and len(parts) == 2 and parts[1] in self.library:
             return self.reply(200, self.library[parts[1]])
+        if parts[0] == "Items" and parts[2:3] == ["Images"]:
+            return self.reply(200, self.image, "image/webp" if parts[3] == "Logo" else "text/html")
         if path == "/Items":
             if query["includeItemTypes"] == "Playlist":
                 found = [
@@ -140,9 +144,10 @@ class FakeJellyfin(BaseHTTPRequestHandler):
 
     do_GET = do_POST = handle_any
 
-    def reply(self, status, data=None):
-        content = b"" if data is None else json.dumps(data).encode()
+    def reply(self, status, data=None, content_type="application/json"):
+        content = b"" if data is None else data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(status)
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
@@ -513,6 +518,56 @@ class WantedTest(unittest.TestCase):
         self.assertEqual(3, len(self.get("coming-soon")))
         status = self.call("GET", "/control/status")[1]
         self.assertEqual((False, True), (status["sonarr"]["ok"], status["radarr"]["ok"]))
+
+
+class LookTest(CompanionTest):
+    def setUp(self):
+        super().setUp()
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.addCleanup(setattr, worker.WorkerHandler, "looks", worker.WorkerHandler.looks)
+        worker.WorkerHandler.looks = look.Looks(self.folder.name)
+        FakeJellyfin.policy = {"IsAdministrator": True}
+
+    def test_changing_it(self):
+        self.assertEqual({"look": look.DEFAULT, "changing": False}, self.call("GET", "/api/look")[1])
+        self.assertEqual(200, self.call("PUT", "/api/look", {"look": {**look.DEFAULT, "columns": 12, "border": "#ffffff"}})[0])
+        now = self.call("GET", "/api/look")[1]
+        self.assertEqual((12, "#ffffff", True), (now["look"]["columns"], now["look"]["border"], now["changing"]))
+        # After a restart
+        self.assertEqual(12, look.Looks(self.folder.name).look["columns"])
+
+    def test_only_administrators(self):
+        FakeJellyfin.policy = {}
+        self.assertEqual(200, self.call("GET", "/api/look")[0])
+        self.assertEqual(403, self.call("GET", "/api/look/edit")[0])
+        self.assertEqual(403, self.call("PUT", "/api/look", {"look": look.DEFAULT})[0])
+        self.assertEqual(403, self.call("PUT", "/api/look/saved", {"name": "a", "look": look.DEFAULT})[0])
+
+    def test_refuses_what_makes_no_sense(self):
+        for bad in ({"columns": 0}, {"columns": "8"}, {"columns": True}, {"border": "red"}, {"border": "#ffffff;"}, {"art": "x"}, {"new": 1}, None):
+            self.assertEqual(400, self.call("PUT", "/api/look", {"look": bad})[0], bad)
+
+    def test_saved_looks(self):
+        self.assertEqual(["8 across", "12 across"], list(self.call("GET", "/api/look/edit")[1]["saved"]))
+        saved = self.call("PUT", "/api/look/saved", {"name": " Gold ", "look": {**look.DEFAULT, "glow": 90}})[1]["saved"]
+        self.assertEqual(90, saved["Gold"]["glow"])
+        self.call("PUT", "/api/look/saved", {"name": "8 across"})
+        self.assertEqual(["12 across", "Gold"], list(look.Looks(self.folder.name).saved))
+        self.assertEqual(400, self.call("PUT", "/api/look/saved", {"name": " "})[0])
+
+    def test_keeps_what_it_can_from_other_versions(self):
+        Path(self.folder.name, "look.json").write_text(json.dumps({"look": {"columns": 10, "gone": 1, "glow": 999}, "saved": {}}))
+        self.assertEqual({**look.DEFAULT, "columns": 10}, look.Looks(self.folder.name).look)
+        Path(self.folder.name, "look.json").write_text("{")
+        self.assertEqual(look.DEFAULT, look.Looks(self.folder.name).look)
+
+    def test_images(self):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}/api/look/image/{new_id(500)}/Logo", headers=self.headers)
+        with common.Jellyfin.opener.open(request) as response:
+            self.assertEqual(("image/webp", FakeJellyfin.image), (response.headers["Content-Type"], response.read()))
+        self.assertEqual(502, self.call("GET", f"/api/look/image/{new_id(500)}/Primary")[0])
+        self.assertEqual(404, self.call("GET", f"/api/look/image/{new_id(500)}/Other")[0])
 
 
 if __name__ == "__main__":

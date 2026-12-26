@@ -12,6 +12,7 @@ What's different so far:
 - One page for a whole show: seasons that grow into posters while choosing one, and every episode in a grid
 - Smoother scrolling and backdrops, with a frame counter on the debug page (hold OK on Installed version in Settings)
 - TV and film libraries open on the Library tab, showing what they had last time and then updating
+- Film and TV cards have a floating title, and their look can be changed from the companion's page
 - Repeat Section: loop part of a video from the player controls until you press Continue
 - Theme music plays when resting on an item on the home page
 

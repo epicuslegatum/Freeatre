@@ -14,6 +14,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import lists
+import look
 from common import ApiError, Handler, as_user
 from wanted import Arr, Wanted
 
@@ -28,18 +29,29 @@ ROUTES = [
     ("POST", re.compile(r"/api/search"), lists.search),
     ("POST", re.compile(r"/api/match"), lambda jellyfin, body: lists.match_text(jellyfin, str(body.get("text", "")))),
     ("POST", re.compile(r"/api/export"), lists.export_playlist),
+    ("GET", re.compile(r"/api/look/examples"), look.examples),
+    ("GET", re.compile(rf"/api/look/image/{ID}/(Primary|Backdrop|Logo)"), look.image),
 ]
 
 
 class WorkerHandler(Handler):
     jellyfin_url = ""
     wanted = Wanted(Arr("Sonarr", "", ""), Arr("Radarr", "", ""))
+    looks = look.Looks()
 
     def route(self):
         body = self.read_body()
         if self.path == "/health":
             return self.wanted.status()
         jellyfin = as_user(self.jellyfin_url, self.headers)
+        looks = {
+            ("GET", "/api/look"): self.looks.for_tv,
+            ("GET", "/api/look/edit"): lambda: self.looks.for_page(jellyfin),
+            ("PUT", "/api/look"): lambda: self.looks.set_look(jellyfin, body),
+            ("PUT", "/api/look/saved"): lambda: self.looks.set_saved(jellyfin, body),
+        }.get((self.command, self.path))
+        if looks:
+            return looks()
         if self.command == "GET":
             if self.path == "/api/wanted/coming-soon":
                 return self.wanted.coming_soon(jellyfin)
@@ -92,6 +104,8 @@ def main():
         Arr("Sonarr", env.get("SONARR_URL"), env.get("SONARR_KEY")),
         Arr("Radarr", env.get("RADARR_URL"), env.get("RADARR_KEY")),
     )
+    # Set by systemd, see StateDirectory in install.sh
+    WorkerHandler.looks = look.Looks(env.get("STATE_DIRECTORY"))
     server = ThreadingHTTPServer(("127.0.0.1", args.port), WorkerHandler)
     server.daemon_threads = True
     threading.Thread(target=WorkerHandler.wanted.run, daemon=True).start()

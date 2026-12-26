@@ -231,6 +231,7 @@ async function showLists() {
             ? el('span', { className: 'on' }, 'In Continue Watching')
             : el('span', { className: 'quiet' }, list.count == null ? '' : plural(list.count, 'item'))))))
       : el('p', { className: 'quiet' }, 'No playlists yet. Make a new list, then add shows to it or import one.'),
+    lookLink(),
     wantedChoices(),
     companionStatus(),
     el('button', { className: 'plain quiet', onclick: signOut }, `Sign out ${session.name}`),
@@ -703,8 +704,9 @@ function route() {
     return;
   }
   editor = null;
+  view.classList.remove('wide');
   view.replaceChildren(el('p', { className: 'quiet' }, 'Loading…'));
-  const open = /^[0-9a-f]{32}$/.test(id) ? openList(id) : showLists();
+  const open = id === 'look' ? openLook() : /^[0-9a-f]{32}$/.test(id) ? openList(id) : showLists();
   run(null, () => open.catch((error) => {
     if (error.status !== 401) {
       view.replaceChildren(el('p', { className: 'error' }, error.message), el('button', { onclick: route }, 'Try again'));

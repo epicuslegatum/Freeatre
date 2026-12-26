@@ -135,6 +135,7 @@ class CollectionFolderViewModelTest {
         filterOptionCache = mockk(relaxed = true),
         companionService = mockk(relaxed = true),
         pageCache = mockPageCache,
+        cardLookService = mockk(relaxed = true),
         itemId = libraryId.toString(),
         initialSortAndDirection = sortAndDirection,
         recursive = true,

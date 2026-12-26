@@ -36,6 +36,7 @@ import com.github.damontecres.wholphin.data.filter.DefaultFilterOptions
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
 import com.github.damontecres.wholphin.data.filter.ItemFilterBy
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilterOverride
@@ -46,6 +47,7 @@ import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.CachedPage
 import com.github.damontecres.wholphin.services.CachedRow
+import com.github.damontecres.wholphin.services.CardLookService
 import com.github.damontecres.wholphin.services.CompanionService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.FilterOptionCache
@@ -60,6 +62,7 @@ import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.cards.GridCard
+import com.github.damontecres.wholphin.ui.cards.PosterCard
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.data.letterPosition
 import com.github.damontecres.wholphin.ui.detail.GridItemDetails
@@ -143,6 +146,7 @@ class CollectionFolderViewModel
         private val filterOptionCache: FilterOptionCache,
         private val companionService: CompanionService,
         private val pageCache: PageCache,
+        private val cardLookService: CardLookService,
         @Assisted val itemId: String,
         @Assisted initialSortAndDirection: SortAndDirection?,
         @Assisted("recursive") private val recursive: Boolean,
@@ -214,8 +218,8 @@ class CollectionFolderViewModel
                     _state.update {
                         it.copy(
                             viewOptions =
-                                (libraryDisplayInfo?.viewOptions ?: ancestorDisplayInfo?.viewOptions)
-                                    ?.replaceOldDefault(defaultViewOptions)
+                                libraryDisplayInfo?.viewOptions
+                                    ?: ancestorDisplayInfo?.viewOptions
                                     ?: defaultViewOptions,
                         )
                     }
@@ -803,11 +807,21 @@ class CollectionFolderViewModel
             navigationManager.navigateTo(destination)
         }
 
+        /** How cards look, if this page follows that */
+        val look = cardLookService.look
+        private val followsLook = defaultViewOptions == ViewOptionsLibrary
+        private var lookJob: Job? = null
+
         fun release() {
             themeSongPlayer.stop()
+            lookJob?.cancel()
         }
 
         fun onResumePage() {
+            if (followsLook) {
+                lookJob?.cancel()
+                lookJob = viewModelScope.launchIO { cardLookService.follow() }
+            }
             viewModelScope.launchIO {
                 state.value.item.successValue?.let {
                     Timber.v("onResumePage: %s", state.value.items::class)
@@ -967,6 +981,7 @@ fun CollectionFolderView(
         },
 ) {
     val state by viewModel.state.collectAsState()
+    val look by viewModel.look.collectAsState()
     LifecycleResumeEffect(itemId) {
         viewModel.onResumePage()
 
@@ -995,6 +1010,7 @@ fun CollectionFolderView(
         },
         filterOptions = filterOptions,
         focusRequesterOnEmpty = focusRequesterOnEmpty,
+        look = look.takeIf { defaultViewOptions == ViewOptionsLibrary },
     )
 }
 
@@ -1046,21 +1062,40 @@ fun CollectionFolderViewContent(
     filterOptions: List<ItemFilterBy<*>> = DefaultFilterOptions,
     focusRequesterOnEmpty: FocusRequester? = null,
     extraButtons: @Composable () -> Unit = {},
+    look: CardLook? = null,
     gridCardContent: @Composable CollectionFolderViewScope.(
         GridItemDetails<BaseItem>,
     ) -> Unit = { (item, index, onClick, onLongClick, widthPx, mod) ->
-        GridCard(
-            item = item,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            imageContentScale = viewOptions.contentScale.scale,
-            imageAspectRatio = viewOptions.aspectRatio.ratio,
-            imageType = viewOptions.imageType,
-            showTitle = viewOptions.showTitles,
-            fillWidth = widthPx,
-            compact = viewOptions.compact,
-            modifier = mod,
-        )
+        val look = look
+        if (look != null) {
+            PosterCard(
+                item = item,
+                look = look,
+                widthPx = widthPx,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                edge =
+                    when (index % look.columns) {
+                        0 -> 1
+                        look.columns - 1 -> -1
+                        else -> 0
+                    },
+                modifier = mod,
+            )
+        } else {
+            GridCard(
+                item = item,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                imageContentScale = viewOptions.contentScale.scale,
+                imageAspectRatio = viewOptions.aspectRatio.ratio,
+                imageType = viewOptions.imageType,
+                showTitle = viewOptions.showTitles,
+                fillWidth = widthPx,
+                compact = viewOptions.compact,
+                modifier = mod,
+            )
+        }
     },
     listItemContent: @Composable CollectionFolderViewScope.(
         GridItemDetails<BaseItem>,
@@ -1227,7 +1262,11 @@ fun CollectionFolderViewContent(
                         DataLoadingState.Pending,
                         -> {
                             if (state.viewOptions.type == ViewOptionsType.GRID) {
-                                PlaceholderGrid(state.viewOptions, Modifier.fillMaxSize())
+                                if (look != null) {
+                                    PlaceholderGrid(look, Modifier.fillMaxSize())
+                                } else {
+                                    PlaceholderGrid(state.viewOptions, Modifier.fillMaxSize())
+                                }
                             } else {
                                 LoadingPage(Modifier.fillMaxSize())
                             }
@@ -1246,8 +1285,11 @@ fun CollectionFolderViewContent(
                                 focusRequester?.tryRequestFocus()
                                 clickedRandom = false
                             }
+                            val currentLook = look
                             val scope =
                                 object : CollectionFolderViewScope {
+                                    override val look: CardLook?
+                                        get() = currentLook
                                     override val viewOptions: ViewOptions
                                         get() = state.viewOptions
                                     override val collectionType: CollectionType?
@@ -1344,6 +1386,9 @@ fun CollectionFolderViewContent(
  */
 interface CollectionFolderViewScope {
     val viewOptions: ViewOptions
+
+    /** How cards look, or null if [viewOptions] decides */
+    val look: CardLook?
     val collectionType: CollectionType?
     val sortAndDirection: SortAndDirection
     val collectionSize: Int

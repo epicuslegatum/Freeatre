@@ -73,11 +73,23 @@ fun ViewOptionsDialog(
             window.setDimAmount(0f)
         }
         val options =
-            remember(viewOptions.type, showArtistSource) {
+            remember(viewOptions.type, showArtistSource, defaultViewOptions) {
                 when (viewOptions.type) {
-                    ViewOptionsType.GRID -> ViewOptions.buildGridOptions(showArtistSource)
-                    ViewOptionsType.LIST -> ViewOptions.buildListOptions(showArtistSource)
-                    ViewOptionsType.DENSE_LIST -> ViewOptions.buildListOptions(showArtistSource)
+                    ViewOptionsType.GRID -> {
+                        if (defaultViewOptions == ViewOptionsLibrary) {
+                            ViewOptions.LOOK_OPTIONS
+                        } else {
+                            ViewOptions.buildGridOptions(showArtistSource)
+                        }
+                    }
+
+                    ViewOptionsType.LIST -> {
+                        ViewOptions.buildListOptions(showArtistSource)
+                    }
+
+                    ViewOptionsType.DENSE_LIST -> {
+                        ViewOptions.buildListOptions(showArtistSource)
+                    }
                 }
             }
         Column(
@@ -285,6 +297,17 @@ data class ViewOptions(
                 addAll(GRID_OPTIONS)
             }
 
+        /**
+         * What's left for a grid whose cards follow the companion's settings
+         */
+        val LOOK_OPTIONS =
+            listOf(
+                ViewOptionsTypePref,
+                ViewOptionsDetailHeader,
+                ViewOptionsBackdrop,
+                ViewOptionsReset,
+            )
+
         private val GRID_OPTIONS =
             listOf(
                 ViewOptionsTypePref,
@@ -327,7 +350,8 @@ val ViewOptionsPoster =
     )
 
 /**
- * For libraries of films or shows
+ * For libraries of films or shows. As a grid, these are [com.github.damontecres.wholphin.ui.cards.PosterCard]s,
+ * so their size and spacing come from [com.github.damontecres.wholphin.data.model.CardLook] instead.
  */
 val ViewOptionsLibrary = ViewOptionsPoster.copy(columns = 12, spacing = 8)
 
@@ -335,16 +359,6 @@ val ViewOptionsLibrary = ViewOptionsPoster.copy(columns = 12, spacing = 8)
  * Whether cards are small, so their text and indicators should be too
  */
 val ViewOptions.compact get() = columns > 8
-
-/**
- * Changing how a library is sorted also saves the card size. If that was the old default, use the new one.
- */
-fun ViewOptions.replaceOldDefault(default: ViewOptions): ViewOptions =
-    if (default == ViewOptionsLibrary && columns == ViewOptionsPoster.columns && spacing == ViewOptionsPoster.spacing) {
-        copy(columns = default.columns, spacing = default.spacing)
-    } else {
-        this
-    }
 
 val ViewOptionsWide =
     ViewOptions(

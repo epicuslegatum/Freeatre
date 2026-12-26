@@ -118,6 +118,7 @@ class SavedLibraryTest {
             filterOptionCache = mockk(relaxed = true),
             companionService = companion,
             pageCache = pageCache,
+            cardLookService = mockk(relaxed = true),
             itemId = library.id.toString(),
             initialSortAndDirection = null,
             recursive = true,

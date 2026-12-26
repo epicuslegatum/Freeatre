@@ -74,6 +74,7 @@ fun CollectionFolderViewScope.CollectionFolderGrid(
         ) {
             val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
             val density = LocalDensity.current
+            val spacing = look?.let { (it.spacing / 2f).dp } ?: viewOptions.spacing.dp
             AnimatedVisibility(viewOptions.showDetails) {
                 HomePageHeader(
                     item = focusedItem,
@@ -100,11 +101,11 @@ fun CollectionFolderViewScope.CollectionFolderGrid(
                 cardContent = { details ->
                     cardContent.invoke(this@CollectionFolderGrid, details)
                 },
-                columns = viewOptions.columns,
-                spacing = viewOptions.spacing.dp,
+                columns = look?.columns ?: viewOptions.columns,
+                spacing = spacing,
                 bringIntoViewSpec =
-                    remember(viewOptions, density) {
-                        val spacingPx = with(density) { viewOptions.spacing.dp.toPx() }
+                    remember(viewOptions, density, spacing) {
+                        val spacingPx = with(density) { spacing.toPx() }
                         if (viewOptions.showDetails) {
                             ScrollToTopBringIntoViewSpec(spacingPx)
                         } else {
