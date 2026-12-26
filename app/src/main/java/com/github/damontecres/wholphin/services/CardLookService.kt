@@ -71,11 +71,13 @@ class CardLookService
          * Watch for changes until cancelled, more often while someone is making them
          */
         suspend fun follow() {
-            var known: Long? = null
+            var known = 0L
             while (true) {
                 val latest = refresh()
-                if (latest?.art != null && latest.art != known && refreshArtwork()) {
-                    known = latest.art
+                val art = latest?.art ?: 0L
+                // Compared like this because Android's lint crashes on a nullable one, which stops the build
+                if (art.compareTo(known) != 0 && refreshArtwork()) {
+                    known = art
                 }
                 delay(if (latest?.changing == true) 3.seconds else 20.seconds)
             }
