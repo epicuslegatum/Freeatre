@@ -308,6 +308,16 @@ class SeriesPageTest {
         press(Key.DirectionUp)
         assertFocused("Season 3")
         picture("choosing")
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        rule.mainClock.advanceTimeBy(130)
+        picture("closing")
+        rule.mainClock.autoAdvance = true
+        press(Key.DirectionUp)
+        assertFocused("Season 3")
         press(Key.DirectionUp)
         assertFocused("left")
         press(Key.DirectionDown)

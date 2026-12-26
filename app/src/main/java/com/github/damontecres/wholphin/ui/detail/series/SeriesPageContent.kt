@@ -26,12 +26,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -152,6 +153,10 @@ fun SeriesPageContent(
         if (focusedSection == null) focusOn(Section.HEADER)
     }
 
+    // Doesn't change, so that the cards don't need updating when something else does
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val onLongClickEpisode = remember { { item: BaseItem -> currentOnLongClick(item) } }
+
     val episodeList = state.episodes as? EpisodeList.Success
     val episodes = episodeList?.episodes.orEmpty()
     val guestStars =
@@ -207,6 +212,7 @@ fun SeriesPageContent(
             buttonsModifier = Modifier.section(Section.HEADER),
         )
 
+        val seasonRowState = remember { SeasonRowState() }
         val selectedSeason = requesters.getValue(Section.SEASONS)
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -223,6 +229,7 @@ fun SeriesPageContent(
                     }.focusGroup(),
         ) {
             SeasonRow(
+                state = seasonRowState,
                 seasons = state.seasons,
                 selected = position.seasonTabIndex,
                 hasFocus = focusedSection == Section.SEASONS,
@@ -264,13 +271,18 @@ fun SeriesPageContent(
             }
         }
 
-        val fade by animateFloatAsState(if (state.loadingSeason) .4f else 1f, label = "episodes")
+        val fade = animateFloatAsState(if (state.loadingSeason) .4f else 1f, label = "episodes")
         BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 4.dp),
+                    .padding(top = 4.dp)
+                    .graphicsLayer {
+                        translationY = posterHeight.toPx() * seasonRowState.progress
+                        alpha = fade.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
         ) {
             val cardWidth = (maxWidth - pagePadding * 2 - gridSpacing * (COLUMNS - 1)) / COLUMNS
             LazyColumn(
@@ -294,7 +306,6 @@ fun SeriesPageContent(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .alpha(fade)
                                 .section(Section.EPISODES),
                     ) {
                         for (index in row * COLUMNS until minOf((row + 1) * COLUMNS, episodes.size)) {
@@ -304,7 +315,7 @@ fun SeriesPageContent(
                                 width = cardWidth,
                                 onFocus = { onFocusEpisode(index) },
                                 onPlay = onPlay,
-                                onLongClick = onLongClick,
+                                onLongClick = onLongClickEpisode,
                                 modifier =
                                     Modifier.ifElse(
                                         index == position.episodeRowIndex,

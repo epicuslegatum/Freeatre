@@ -102,6 +102,8 @@ class BackdropService
             imageUrl: String?,
         ) {
             delay(500)
+            // Already moved on to something else
+            if (_backdropFlow.value.itemId != itemId) return
             val backdropStyle =
                 preferences.data
                     .firstOrNull()
@@ -146,6 +148,8 @@ class BackdropService
                         ImageRequest
                             .Builder(context)
                             .data(imageUrl)
+                            // Plenty to find its colors, and much quicker than at full size
+                            .size(240, 135)
                             .allowHardware(false)
                             .bitmapConfig(Bitmap.Config.ARGB_8888)
                             .build()

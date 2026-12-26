@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,7 +87,8 @@ import com.github.damontecres.wholphin.ui.playback.playable
 import com.github.damontecres.wholphin.ui.playback.scale
 import com.github.damontecres.wholphin.ui.rememberPosition
 import com.github.damontecres.wholphin.ui.tryRequestFocus
-import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
+import com.github.damontecres.wholphin.ui.util.GlideToFocused
+import com.github.damontecres.wholphin.ui.util.NoBringIntoViewSpec
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import kotlinx.coroutines.delay
@@ -339,17 +341,13 @@ fun HomePageContent(
         ) {
             headerComposable.invoke(focusedItem)
 
-            val density = LocalDensity.current
-            val spaceAbovePx =
-                remember(density) {
-                    with(density) {
-                        // The size of the row titles & spacing
-                        50.dp.toPx()
-                    }
-                }
+            // Leaves a gap above the row's title
+            val spaceAbovePx = with(LocalDensity.current) { 14.dp.roundToPx() }
+            var focusedRow by remember { mutableIntStateOf(-1) }
+            GlideToFocused(listState, { focusedRow }) { spaceAbovePx }
             val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
             CompositionLocalProvider(
-                LocalBringIntoViewSpec provides ScrollToTopBringIntoViewSpec(spaceAbovePx),
+                LocalBringIntoViewSpec provides NoBringIntoViewSpec,
             ) {
                 LazyColumn(
                     state = listState,
@@ -366,6 +364,7 @@ fun HomePageContent(
                         val rowModifier =
                             Modifier
                                 .animateItem(placementSpec = null)
+                                .onFocusChanged { if (it.hasFocus) focusedRow = rowIndex }
                                 .padding(bottom = 8.dp)
                         CompositionLocalProvider(
                             LocalBringIntoViewSpec provides defaultBringIntoViewSpec,

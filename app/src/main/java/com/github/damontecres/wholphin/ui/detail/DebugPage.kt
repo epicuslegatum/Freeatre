@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -44,6 +45,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.BuildConfig
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.SeriesTrackChoiceDao
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -52,6 +54,7 @@ import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.util.FrameCounter
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -452,6 +455,10 @@ fun DebugPage(
                     if (it.type == KeyEventType.KeyUp) {
                         return@onKeyEvent false
                     }
+                    if (it.key == Key.DirectionCenter || it.key == Key.Enter) {
+                        FrameCounter.enabled = !FrameCounter.enabled
+                        return@onKeyEvent true
+                    }
                     if (it.key == Key.DirectionDown) {
                         scroll(false)
                         return@onKeyEvent true
@@ -471,6 +478,13 @@ fun DebugPage(
                     return@onKeyEvent false
                 },
     ) {
+        item {
+            Text(
+                text = stringResource(R.string.frame_counter_help),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 16.dp),
+            )
+        }
         item {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),

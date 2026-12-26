@@ -858,6 +858,9 @@
     <string name="display_toggles_title">Ratings display</string>
     <string name="display_toggles_summary">Customize which to display</string>
     <string name="profile_protection">Profile protection</string>
+    <string name="frame_counter">Last 10 s of movement: %1$d%% late, worst %2$d ms, %3$d frames</string>
+    <string name="frame_counter_waiting">Move around to measure</string>
+    <string name="frame_counter_help">Press OK to show or hide the frame counter</string>
     <string name="cast">Cast</string>
     <string name="season_watched">%1$s, %2$d watched</string>
     <string name="season_all_watched">%1$s, all watched</string>

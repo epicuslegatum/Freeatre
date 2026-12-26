@@ -10,6 +10,7 @@ What's different so far:
 - Watch orders: a playlist mixing several shows can be ordered by air date and shown as one Continue Watching entry
 - Faded cards for what Sonarr and Radarr are still looking for, with release dates, using the companion
 - One page for a whole show: seasons that grow into posters while choosing one, and every episode in a grid
+- Smoother scrolling and backdrops, with a frame counter on the debug page (hold OK on Installed version in Settings)
 - Repeat Section: loop part of a video from the player controls until you press Continue
 - Theme music plays when resting on an item on the home page
 
