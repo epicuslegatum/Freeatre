@@ -39,7 +39,12 @@ fun PlaceholderGrid(
     val spacing = viewOptions.spacing.dp.toPx()
     val width = (size.width - spacing * (viewOptions.columns - 1)) / viewOptions.columns
     val height = width / viewOptions.aspectRatio.ratio
-    val titleHeight = if (viewOptions.showTitles) 36.dp.toPx() else 0f
+    val titleHeight =
+        when {
+            !viewOptions.showTitles -> 0f
+            viewOptions.compact -> 33.dp.toPx()
+            else -> 52.dp.toPx()
+        }
     var y = 16.dp.toPx()
     while (y < size.height) {
         repeat(viewOptions.columns) { column ->

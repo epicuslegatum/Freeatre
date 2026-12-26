@@ -12,6 +12,8 @@ import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.components.ItemGrid
 import com.github.damontecres.wholphin.ui.components.LicenseInfo
+import com.github.damontecres.wholphin.ui.components.ViewOptionsLibrary
+import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
 import com.github.damontecres.wholphin.ui.data.MovieSortOptions
 import com.github.damontecres.wholphin.ui.data.rememberSortOptions
 import com.github.damontecres.wholphin.ui.detail.CollectionFolderGeneric
@@ -312,6 +314,11 @@ fun DestinationContent(
                 filter = destination.filter,
                 recursive = destination.recursive,
                 usePosters = true,
+                posterViewOptions =
+                    when (destination.collectionType) {
+                        CollectionType.MOVIES, CollectionType.TVSHOWS -> ViewOptionsLibrary
+                        else -> ViewOptionsPoster
+                    },
                 playEnabled = true, // TODO only genres use this currently, so might need to change in future
                 filterOptions =
                     when (destination.parentType) {

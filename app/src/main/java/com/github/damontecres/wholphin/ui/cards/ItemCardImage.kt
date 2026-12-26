@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +66,8 @@ fun ItemCardImage(
     contentScale: ContentScale = ContentScale.Fit,
     fillWidth: Int? = null,
     fillHeight: Int? = null,
+    focused: Boolean = false,
+    compact: Boolean = false,
 ) {
     val imageUrlService = LocalImageUrlService.current
     val imageUrl =
@@ -95,6 +97,8 @@ fun ItemCardImage(
         useFallbackText = useFallbackText,
         contentScale = contentScale,
         wanted = item?.wanted,
+        focused = focused,
+        compact = compact,
     )
 }
 
@@ -113,6 +117,8 @@ fun ItemCardImage(
     useFallbackText: Boolean = true,
     contentScale: ContentScale = ContentScale.Fit,
     wanted: WantedItem? = null,
+    focused: Boolean = false,
+    compact: Boolean = false,
     fallback: @Composable BoxScope.() -> Unit = {
         ItemCardImageFallback(
             name = name,
@@ -139,12 +145,15 @@ fun ItemCardImage(
                     Modifier
                         .fillMaxSize()
                         .align(Alignment.TopCenter)
-                        .alpha(if (wanted != null) WANTED_ALPHA else 1f),
+                        .fadeWantedImage(wanted != null, focused),
             )
         } else {
-            fallback.invoke(this)
+            Box(
+                modifier = Modifier.fillMaxSize().fadeWantedImage(wanted != null, focused),
+                content = fallback,
+            )
         }
-        wanted?.let { WantedTag(it, Modifier.align(Alignment.BottomStart)) }
+        wanted?.let { WantedTag(it, Modifier.align(Alignment.BottomStart).fadeWantedText(true, focused)) }
         if (showOverlay) {
             ItemCardImageOverlay(
                 type = type,
@@ -154,6 +163,7 @@ fun ItemCardImage(
                 watchedPercent = watchedPercent,
                 numberOfVersions = numberOfVersions,
                 modifier = Modifier,
+                compact = compact,
             )
         }
     }
@@ -211,8 +221,16 @@ fun ItemCardImageOverlay(
     watchedPercent: Double?,
     numberOfVersions: Int,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val ic = LocalInterfaceCustomization.current
+    val textStyle =
+        if (compact) {
+            MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp)
+        } else {
+            MaterialTheme.typography.bodyMedium
+        }
+    val textPadding = if (compact) PaddingValues(horizontal = 3.dp, vertical = 1.dp) else PaddingValues(4.dp)
     Box(modifier = modifier.fillMaxSize()) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -234,14 +252,13 @@ fun ItemCardImageOverlay(
                     Text(
                         text = numberOfVersions.toString(),
                         color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium,
-//                            fontSize = 16.sp,
-                        modifier = Modifier.padding(4.dp),
+                        style = textStyle,
+                        modifier = Modifier.padding(textPadding),
                     )
                 }
             }
             if (favorite && ic.favoriteIndicator) {
-                FavoriteIndicator()
+                FavoriteIndicator(fontSize = if (compact) 11.sp else 20.sp)
             }
         }
         Row(
@@ -256,7 +273,7 @@ fun ItemCardImageOverlay(
                 (watchedPercent == null || watchedPercent <= 0.0 || watchedPercent >= 100.0) &&
                 ic.watchedIndicator.contains(type)
             ) {
-                WatchedIcon(Modifier.size(24.dp))
+                WatchedIcon(Modifier.size(if (compact) 14.dp else 24.dp))
             }
             if (unwatchedCount > 0 && ic.unwatchedCount) {
                 Box(
@@ -270,9 +287,8 @@ fun ItemCardImageOverlay(
                     Text(
                         text = unwatchedCount.toString(),
                         color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium,
-//                            fontSize = 16.sp,
-                        modifier = Modifier.padding(4.dp),
+                        style = textStyle,
+                        modifier = Modifier.padding(textPadding),
                     )
                 }
             }

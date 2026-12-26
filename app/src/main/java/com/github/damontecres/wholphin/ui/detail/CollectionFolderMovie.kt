@@ -19,7 +19,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.GenreCardGrid
 import com.github.damontecres.wholphin.ui.components.TabDetails
 import com.github.damontecres.wholphin.ui.components.TabbedPage
-import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
+import com.github.damontecres.wholphin.ui.components.ViewOptionsLibrary
 import com.github.damontecres.wholphin.ui.data.MovieSortOptions
 import com.github.damontecres.wholphin.ui.data.VideoSortOptions
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -72,7 +72,7 @@ fun CollectionFolderMovie(
                     showTitle = false,
                     recursive = true,
                     sortOptions = MovieSortOptions,
-                    defaultViewOptions = ViewOptionsPoster,
+                    defaultViewOptions = ViewOptionsLibrary,
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -104,7 +104,7 @@ fun CollectionFolderMovie(
                     showTitle = false,
                     recursive = true,
                     sortOptions = VideoSortOptions,
-                    defaultViewOptions = ViewOptionsPoster,
+                    defaultViewOptions = ViewOptionsLibrary,
                     modifier =
                         Modifier
                             .fillMaxSize()

@@ -871,6 +871,7 @@
     <string name="wanted_downloading">Downloading</string>
     <string name="wanted_missing">Missing</string>
     <string name="wanted_unknown">Not available yet</string>
+    <string name="wanted_no_date">No date yet</string>
     <string name="wanted_upcoming_long">Coming %1$s</string>
     <string name="wanted_missing_long">Came out %1$s, but isn\'t in the library yet</string>
     <string name="wanted_missing_undated">Out now, but isn\'t in the library yet</string>

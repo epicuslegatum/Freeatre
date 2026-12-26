@@ -183,7 +183,7 @@ private fun SeasonItem(
                     tag = if (open) null else season?.wanted?.tagText(LocalResources.current),
                     selected = selected && !expanded,
                     focused = focused && !expanded,
-                    faded = season?.wanted != null,
+                    faded = season?.wanted != null && !focused,
                     bold = selected,
                     horizontalPadding = if (open) 0.dp else 11.dp,
                 )
@@ -245,6 +245,7 @@ private fun SeasonPoster(
             useFallbackText = false,
             contentScale = ContentScale.Crop,
             wanted = season?.wanted,
+            focused = focused,
             modifier = Modifier.fillMaxSize().padding(if (focused) 2.dp else 0.dp),
         )
         if (season?.data?.userData?.played == true) {
@@ -289,7 +290,7 @@ private fun Pill(
                 when {
                     focused -> colors.inverseOnSurface
                     selected -> colors.onSecondaryContainer
-                    faded -> colors.onSurfaceVariant.copy(alpha = .75f)
+                    faded -> colors.onSurfaceVariant.copy(alpha = .5f)
                     else -> colors.onSurfaceVariant
                 },
             maxLines = 1,
@@ -300,7 +301,7 @@ private fun Pill(
                 text = tag,
                 fontSize = 9.sp,
                 lineHeight = 12.sp,
-                color = if (focused) colors.inverseOnSurface else colors.onSurfaceVariant,
+                color = if (focused) colors.inverseOnSurface else colors.onSurfaceVariant.copy(alpha = .5f),
             )
         }
     }

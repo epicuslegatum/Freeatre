@@ -24,7 +24,7 @@ import com.github.damontecres.wholphin.ui.components.GenreCardGrid
 import com.github.damontecres.wholphin.ui.components.StudioCardGrid
 import com.github.damontecres.wholphin.ui.components.TabDetails
 import com.github.damontecres.wholphin.ui.components.TabbedPage
-import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
+import com.github.damontecres.wholphin.ui.components.ViewOptionsLibrary
 import com.github.damontecres.wholphin.ui.data.SeriesSortOptions
 import com.github.damontecres.wholphin.ui.nav.Destination
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -87,7 +87,7 @@ fun CollectionFolderTv(
                     recursive = true,
                     sortOptions = SeriesSortOptions,
                     filterOptions = DefaultTvFilterOptions,
-                    defaultViewOptions = ViewOptionsPoster,
+                    defaultViewOptions = ViewOptionsLibrary,
                     modifier =
                         Modifier
                             .fillMaxSize()

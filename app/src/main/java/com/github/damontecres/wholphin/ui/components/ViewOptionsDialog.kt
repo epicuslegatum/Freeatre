@@ -161,7 +161,7 @@ data class ViewOptions(
                 title = R.string.columns,
                 defaultValue = 6,
                 min = 1,
-                max = 12,
+                max = 16,
                 interval = 1,
                 getter = { it.columns.toLong() },
                 setter = { prefs, value -> prefs.copy(columns = value.toInt()) },
@@ -325,6 +325,27 @@ val ViewOptionsPoster =
         spacing = 16,
         contentScale = PrefContentScale.FILL,
     )
+
+/**
+ * For libraries of films or shows
+ */
+val ViewOptionsLibrary = ViewOptionsPoster.copy(columns = 12, spacing = 8)
+
+/**
+ * Whether cards are small, so their text and indicators should be too
+ */
+val ViewOptions.compact get() = columns > 8
+
+/**
+ * Changing how a library is sorted also saves the card size. If that was the old default, use the new one.
+ */
+fun ViewOptions.replaceOldDefault(default: ViewOptions): ViewOptions =
+    if (default == ViewOptionsLibrary && columns == ViewOptionsPoster.columns && spacing == ViewOptionsPoster.spacing) {
+        copy(columns = default.columns, spacing = default.spacing)
+    } else {
+        this
+    }
+
 val ViewOptionsWide =
     ViewOptions(
         columns = 4,

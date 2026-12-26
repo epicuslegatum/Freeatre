@@ -118,7 +118,7 @@ class PageCache
 
         companion object {
             /** Enough to fill the screen, and quick to read */
-            const val MAX_ITEMS = 36
+            const val MAX_ITEMS = 60
             private const val MAX_FILES = 60
         }
     }

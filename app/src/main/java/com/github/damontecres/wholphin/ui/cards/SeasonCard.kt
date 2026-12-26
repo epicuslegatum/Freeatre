@@ -189,6 +189,7 @@ fun SeasonCard(
                     numberOfVersions = numberOfVersions,
                     useFallbackText = false,
                     wanted = wanted,
+                    focused = focused,
                     modifier =
                         Modifier
                             .fillMaxSize(),
@@ -206,7 +207,8 @@ fun SeasonCard(
                         layout(placeable.width, placeable.height + bottomPaddingPx + topPaddingPx) {
                             placeable.placeRelative(0, topPaddingPx)
                         }
-                    }.fillMaxWidth(),
+                    }.fillMaxWidth()
+                    .fadeWantedText(wanted != null, focused),
         ) {
             Text(
                 text = title ?: "",

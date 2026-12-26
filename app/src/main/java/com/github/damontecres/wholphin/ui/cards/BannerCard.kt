@@ -21,7 +21,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -103,16 +103,16 @@ fun BannerCard(
     val currentOnLongClick by rememberUpdatedState(onLongClick)
 
     val cardImageType = ItemCardImageType.from(item?.type)
+    val wanted = item?.wanted != null
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val wantedFocused = wanted && source.collectIsFocusedAsState().value
 
     Card(
         modifier = modifier.size(cardHeight * aspectRatio, cardHeight),
         onClick = { currentOnClick() },
         onLongClick = { currentOnLongClick() },
-        interactionSource = interactionSource,
-        colors =
-            CardDefaults.colors(
-//                containerColor = Color.Transparent,
-            ),
+        interactionSource = source,
+        colors = if (wanted) CardDefaults.colors(containerColor = Color.Transparent) else CardDefaults.colors(),
     ) {
         Box(
             modifier =
@@ -129,7 +129,7 @@ fun BannerCard(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .alpha(if (item?.wanted != null) WANTED_ALPHA else 1f),
+                            .fadeWantedImage(wanted, wantedFocused),
                 )
             } else {
                 Text(
@@ -140,7 +140,8 @@ fun BannerCard(
                     modifier =
                         Modifier
                             .padding(16.dp)
-                            .align(Alignment.Center),
+                            .align(Alignment.Center)
+                            .fadeWantedText(wanted, wantedFocused),
                 )
             }
             if (played || cornerText != null || cornerTextAlt != null) {
@@ -240,7 +241,7 @@ fun BannerCard(
                     val enabled = prefs.watchProgress.contains(cardImageType)
                     enabled && playPercent > 0 && playPercent < 100
                 }
-            item?.wanted?.let { WantedTag(it, Modifier.align(Alignment.BottomStart)) }
+            item?.wanted?.let { WantedTag(it, Modifier.align(Alignment.BottomStart).fadeWantedText(true, wantedFocused)) }
             if (showProgress) {
                 PlayedPercentBar(
                     percent = playPercent,
@@ -299,7 +300,7 @@ fun BannerCardWithTitle(
             useSeriesForPrimary = useSeriesForPrimary,
             numberOfVersions = numberOfVersions,
         )
-        SlidingCardText(focused) {
+        SlidingCardText(focused, Modifier.fadeWantedText(item?.wanted != null, focused)) {
             Text(
                 text = title ?: "",
                 style = MaterialTheme.typography.bodyLarge,

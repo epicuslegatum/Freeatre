@@ -1,12 +1,14 @@
 package com.github.damontecres.wholphin.ui.cards
 
 import android.content.res.Resources
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -19,10 +21,33 @@ import com.github.damontecres.wholphin.ui.AppColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+private const val IMAGE_ALPHA = .2f
+private const val IMAGE_ALPHA_FOCUSED = .7f
+private const val TEXT_ALPHA = .5f
+
 /**
- * How visible the image is on cards for things that aren't in Jellyfin yet
+ * Makes the image of something that isn't in Jellyfin yet blend in with the page, until it's focused
  */
-const val WANTED_ALPHA = .4f
+@Composable
+fun Modifier.fadeWantedImage(
+    wanted: Boolean,
+    focused: Boolean,
+): Modifier = if (wanted) fade(if (focused) IMAGE_ALPHA_FOCUSED else IMAGE_ALPHA) else this
+
+/**
+ * Same as [fadeWantedImage], but for text, which stays readable
+ */
+@Composable
+fun Modifier.fadeWantedText(
+    wanted: Boolean,
+    focused: Boolean,
+): Modifier = if (wanted) fade(if (focused) 1f else TEXT_ALPHA) else this
+
+@Composable
+private fun Modifier.fade(target: Float): Modifier {
+    val alpha = animateFloatAsState(target, label = "wanted")
+    return graphicsLayer { this.alpha = alpha.value }
+}
 
 /**
  * Says why something isn't in Jellyfin yet, or when it comes out
@@ -40,6 +65,7 @@ fun WantedTag(
         fontSize = 8.sp,
         lineHeight = 10.sp,
         maxLines = 1,
+        softWrap = false,
         color = MaterialTheme.colorScheme.onSurface,
         modifier =
             modifier
@@ -53,8 +79,8 @@ fun WantedItem.tagText(resources: Resources): String =
     when (status) {
         WantedStatus.DOWNLOADING -> resources.getString(R.string.wanted_downloading)
         WantedStatus.MISSING -> resources.getString(R.string.wanted_missing)
-        WantedStatus.UNKNOWN -> resources.getString(R.string.wanted_unknown)
-        WantedStatus.UPCOMING -> localDate?.let { shortDate(it) } ?: resources.getString(R.string.wanted_unknown)
+        WantedStatus.UNKNOWN -> resources.getString(R.string.wanted_no_date)
+        WantedStatus.UPCOMING -> localDate?.let { shortDate(it) } ?: resources.getString(R.string.wanted_no_date)
     }
 
 /**

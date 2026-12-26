@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.filter.ItemFilterBy
 import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.components.CollectionFolderView
+import com.github.damontecres.wholphin.ui.components.ViewOptions
 import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
 import com.github.damontecres.wholphin.ui.components.ViewOptionsWide
 import com.github.damontecres.wholphin.ui.data.VideoSortOptions
@@ -31,13 +32,14 @@ fun CollectionFolderGeneric(
     filter: CollectionFolderFilter = CollectionFolderFilter(),
     filterOptions: List<ItemFilterBy<*>> = DefaultFilterOptions,
     sortOptions: List<ItemSortBy> = VideoSortOptions,
+    posterViewOptions: ViewOptions = ViewOptionsPoster,
     preferencesViewModel: PreferencesViewModel = hiltViewModel(),
 ) {
     var showHeader by rememberSaveable { mutableStateOf(true) }
     val viewOptions =
-        remember(usePosters) {
+        remember(usePosters, posterViewOptions) {
             if (usePosters) {
-                ViewOptionsPoster
+                posterViewOptions
             } else {
                 ViewOptionsWide
             }

@@ -214,8 +214,8 @@ class CollectionFolderViewModel
                     _state.update {
                         it.copy(
                             viewOptions =
-                                libraryDisplayInfo?.viewOptions
-                                    ?: ancestorDisplayInfo?.viewOptions
+                                (libraryDisplayInfo?.viewOptions ?: ancestorDisplayInfo?.viewOptions)
+                                    ?.replaceOldDefault(defaultViewOptions)
                                     ?: defaultViewOptions,
                         )
                     }
@@ -1058,6 +1058,7 @@ fun CollectionFolderViewContent(
             imageType = viewOptions.imageType,
             showTitle = viewOptions.showTitles,
             fillWidth = widthPx,
+            compact = viewOptions.compact,
             modifier = mod,
         )
     },
