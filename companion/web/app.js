@@ -41,7 +41,11 @@ function toast(text) {
   toastTimer = setTimeout(() => toastBox.hidePopover(), 5000);
 }
 
-async function api(method, path, body) {
+/** Something for the worker to do. See control() for what still works without it */
+const api = (method, path, body) => request(method, `/api/${path}`, body);
+const control = (method, path, body) => request(method, `/control/${path}`, body);
+
+async function request(method, url, body) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (session) {
@@ -50,13 +54,14 @@ async function api(method, path, body) {
   }
   let response;
   try {
-    response = await fetch(`/api/${path}`, { method, headers, body: body && JSON.stringify(body) });
+    response = await fetch(url, { method, headers, body: body && JSON.stringify(body) });
   } catch {
     throw new Error("Can't reach the companion. Check that you're on the home network or Tailscale");
   }
   const data = await response.json();
   if (response.ok) return data;
   const error = new Error(data.error);
+  error.stopped = data.stopped;
   error.status = response.status;
   throw error;
 }
@@ -71,6 +76,8 @@ async function run(button, action) {
     if (error.status === 401 && session && !isDirty()) {
       signOut();
       toast('Sign in again');
+    } else if (error.stopped) {
+      offerRestart();
     } else {
       toast(error.message);
     }
@@ -92,6 +99,59 @@ function openDialog(...children) {
   if (!dialog.open) dialog.showModal();
 }
 const closeButton = (label = 'Cancel') => el('button', { type: 'button', onclick: () => dialog.close() }, label);
+
+// ---- Restarting the companion ----
+
+function offerRestart() {
+  const button = el('button', { className: 'main' }, 'Restart it');
+  button.addEventListener('click', () => run(button, () => restart(button)));
+  openDialog(
+    el('h2', {}, "The companion isn't responding"),
+    el('p', {}, isDirty() ? 'Your unsaved changes are still here. Restart it, then save again.' : 'Restarting it takes a few seconds.'),
+    el('div', { className: 'bar' }, closeButton('Not now'), button),
+  );
+}
+
+async function restart(button) {
+  await control('POST', 'restart', {});
+  const label = [...button.childNodes];
+  button.textContent = 'Restarting…';
+  try {
+    for (let i = 0; i < 15; i++) {
+      await new Promise((resolve) => { setTimeout(resolve, 2000); });
+      if ((await control('GET', 'status')).running) {
+        if (dialog.open) dialog.close();
+        toast('The companion is running');
+        if (!editor) route();
+        return;
+      }
+    }
+  } finally {
+    button.replaceChildren(...label);
+  }
+  throw new Error("It hasn't come back. Check the server");
+}
+
+/** A line saying how things are, with a restart button */
+function companionStatus() {
+  const text = el('span', { className: 'quiet' }, 'Checking the companion…');
+  const button = el('button', {}, icon('restart'), 'Restart companion');
+  button.addEventListener('click', () => run(button, () => restart(button)));
+  const name = (word) => word[0].toUpperCase() + word.slice(1);
+  control('GET', 'status').then((status) => {
+    if (!status.running) {
+      text.textContent = "The companion isn't responding";
+      return;
+    }
+    const services = ['sonarr', 'radarr'].filter((s) => status[s]?.configured);
+    const broken = services.filter((s) => status[s].ok === false);
+    text.textContent = broken.length
+      ? broken.map((s) => `${name(s)}: ${status[s].error}`).join('. ')
+      : ['Companion running', ...services.map((s) => `${name(s)} ${status[s].ok ? 'connected' : 'loading'}`)].join(', ');
+    text.className = broken.length ? 'error' : 'quiet';
+  }, (error) => { text.textContent = error.message; });
+  return el('div', { className: 'bar status' }, text, button);
+}
 
 // ---- Sign in ----
 
@@ -143,6 +203,7 @@ async function showLists() {
             ? el('span', { className: 'on' }, 'In Continue Watching')
             : el('span', { className: 'quiet' }, list.count == null ? '' : plural(list.count, 'item'))))))
       : el('p', { className: 'quiet' }, 'No playlists yet. Make a new list, then add shows to it or import one.'),
+    companionStatus(),
     el('button', { className: 'plain quiet', onclick: signOut }, `Sign out ${session.name}`),
   );
 }

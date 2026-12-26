@@ -1,110 +1,14 @@
-#!/usr/bin/env python3
-"""Freeatre companion: a small web page for editing watch orders on a phone or PC.
+"""Viewing, editing, importing and exporting watch orders"""
 
-Needs only Python's standard library. People sign in with their own Jellyfin account and every
-request is made as them, so Jellyfin decides what they can see and change. Nothing about them is
-stored here.
-"""
-
-import argparse
 import json
 import re
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
-VERSION = "0.1"
-WEB = Path(__file__).resolve().parent / "web"
-FILES = {
-    "/": ("index.html", "text/html"),
-    "/app.js": ("app.js", "text/javascript"),
-    "/style.css": ("style.css", "text/css"),
-    "/icon.svg": ("icon.svg", "image/svg+xml"),
-}
-MAX_BODY = 2 * 1024 * 1024
-# Shared with the TV app, see WatchOrderService.kt
-PREFS_CLIENT = "Freeatre"
+from common import ApiError, check_id
+
 PREFS_KEY = "watchOrders"
-
-
-class ApiError(Exception):
-    def __init__(self, status, message):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-
-
-class Jellyfin:
-    """The parts of the Jellyfin API used here, as one signed-in person"""
-
-    # Jellyfin is on the local network, so ignore any proxy settings
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def __init__(self, url, token=None, user=None):
-        self.url = url.rstrip("/")
-        self.token = token
-        self.user = user
-
-    def call(self, method, path, query=None, body=None):
-        params = {"Client": "Freeatre Companion", "Version": VERSION, "DeviceId": "freeatre-companion", "Device": "Web"}
-        if self.token:
-            params["Token"] = self.token
-        header = "MediaBrowser " + ", ".join(f'{k}="{urllib.parse.quote(v, safe="")}"' for k, v in params.items())
-        url = self.url + path
-        if query:
-            url += "?" + urllib.parse.urlencode(query)
-        request = urllib.request.Request(
-            url,
-            method=method,
-            data=None if body is None else json.dumps(body).encode(),
-            headers={"Authorization": header, "Content-Type": "application/json", "Accept": "application/json"},
-        )
-        try:
-            with self.opener.open(request, timeout=60) as response:
-                data = response.read()
-        except urllib.error.HTTPError as ex:
-            messages = {
-                401: "Sign in again",
-                403: "Your Jellyfin account isn't allowed to do that",
-                404: "Jellyfin couldn't find that",
-            }
-            status = ex.code if ex.code in messages else 502
-            raise ApiError(status, messages.get(ex.code, f"Jellyfin returned an error ({ex.code})")) from ex
-        except (urllib.error.URLError, OSError) as ex:
-            raise ApiError(502, "Can't reach Jellyfin. Check that it's running and that the companion has the right address") from ex
-        return json.loads(data) if data else None
-
-    def items(self, **query):
-        return self.call("GET", "/Items", {"userId": self.user, **query})["Items"]
-
-    def playlist_items(self, playlist):
-        return self.call("GET", f"/Playlists/{playlist}/Items", {"userId": self.user, "enableImages": "false"})["Items"]
-
-    def episodes(self, series):
-        query = {"userId": self.user, "isMissing": "false", "enableImages": "false"}
-        found = self.call("GET", f"/Shows/{series}/Episodes", query)["Items"]
-        return [e for e in found if e.get("LocationType") != "Virtual"]
-
-    def watch_order_prefs(self):
-        query = {"userId": self.user, "client": PREFS_CLIENT}
-        return self.call("GET", "/DisplayPreferences/default", query)
-
-    def save_watch_order_prefs(self, prefs):
-        query = {"userId": self.user, "client": PREFS_CLIENT}
-        self.call("POST", "/DisplayPreferences/default", query, prefs)
-
-
-def check_id(value):
-    """Ids go into URLs, so only accept real ones"""
-    try:
-        return uuid.UUID(str(value)).hex
-    except ValueError as ex:
-        raise ApiError(400, "That isn't a valid id") from ex
 
 
 def read_watch_orders(prefs):
@@ -256,23 +160,6 @@ def match_text(jellyfin, text):
     return {"items": items, "problems": problems}
 
 
-# ---- Web server ----
-
-
-def login(jellyfin, body):
-    try:
-        result = jellyfin.call(
-            "POST",
-            "/Users/AuthenticateByName",
-            body={"Username": str(body.get("username", "")), "Pw": str(body.get("password", ""))},
-        )
-    except ApiError as ex:
-        if ex.status == 401:
-            raise ApiError(401, "Wrong user name or password") from ex
-        raise
-    return {"token": result["AccessToken"], "user": check_id(result["User"]["Id"]), "name": result["User"]["Name"]}
-
-
 def list_playlists(jellyfin, _):
     active = {check_id(i) for i in read_watch_orders(jellyfin.watch_order_prefs())}
     found = jellyfin.items(recursive="true", includeItemTypes="Playlist", sortBy="SortName", enableImages="false", fields="ChildCount")
@@ -356,113 +243,3 @@ def search(jellyfin, body):
 
 def list_episodes(jellyfin, _, series):
     return [simplify(e) for e in jellyfin.episodes(series)]
-
-
-ID = r"([0-9a-f]{32})"
-ROUTES = [
-    ("GET", re.compile(r"/api/playlists"), list_playlists),
-    ("POST", re.compile(r"/api/playlists"), create_playlist),
-    ("GET", re.compile(rf"/api/playlists/{ID}"), get_playlist),
-    ("PUT", re.compile(rf"/api/playlists/{ID}"), save_playlist),
-    ("PUT", re.compile(rf"/api/playlists/{ID}/watch-order"), set_watch_order),
-    ("GET", re.compile(rf"/api/shows/{ID}"), list_episodes),
-    ("POST", re.compile(r"/api/search"), search),
-    ("POST", re.compile(r"/api/match"), lambda jellyfin, body: match_text(jellyfin, str(body.get("text", "")))),
-    ("POST", re.compile(r"/api/export"), export_playlist),
-]
-
-
-class Handler(BaseHTTPRequestHandler):
-    server_version = "FreeatreCompanion"
-    sys_version = ""
-    jellyfin_url = ""
-
-    def do_GET(self):
-        if self.path in FILES:
-            name, content_type = FILES[self.path]
-            self.reply(200, (WEB / name).read_bytes(), content_type)
-        else:
-            self.api()
-
-    def do_POST(self):
-        self.api()
-
-    def do_PUT(self):
-        self.api()
-
-    def api(self):
-        try:
-            result = self.route()
-            self.reply_json(200, result)
-        except ApiError as ex:
-            self.reply_json(ex.status, {"error": ex.message})
-        except (KeyError, TypeError, ValueError, AttributeError) as ex:
-            self.log_error("%s %s: %r", self.command, self.path, ex)
-            self.reply_json(500, {"error": "Something unexpected went wrong. The companion's log has the details"})
-
-    def read_body(self):
-        if self.command == "GET":
-            return {}
-        # Browsers can't send this type from another website without permission
-        if self.headers.get_content_type() != "application/json":
-            raise ApiError(415, "Expected JSON")
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            self.close_connection = True
-            raise ApiError(413, "That's too large")
-        try:
-            body = json.loads(self.rfile.read(length))
-        except ValueError as ex:
-            raise ApiError(400, "Expected JSON") from ex
-        if not isinstance(body, dict):
-            raise ApiError(400, "Expected a JSON object")
-        return body
-
-    def route(self):
-        body = self.read_body()
-        if (self.command, self.path) == ("POST", "/api/login"):
-            return login(Jellyfin(self.jellyfin_url), body)
-        for method, pattern, action in ROUTES:
-            found = pattern.fullmatch(self.path)
-            if found and method == self.command:
-                token, user = self.headers.get("X-Freeatre-Token"), self.headers.get("X-Freeatre-User")
-                if not token or not user:
-                    raise ApiError(401, "Sign in again")
-                return action(Jellyfin(self.jellyfin_url, token, check_id(user)), body, *found.groups())
-        raise ApiError(404, "Nothing here")
-
-    def reply_json(self, status, data):
-        self.reply(status, json.dumps(data).encode(), "application/json")
-
-    def reply(self, status, data, content_type):
-        self.send_response(status)
-        self.send_header("Content-Type", f"{content_type}; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_request(self, code="-", size="-"):
-        pass
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--jellyfin", default="http://localhost:8096", help="address of the Jellyfin server")
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--host", default="0.0.0.0", help="address to listen on")
-    args = parser.parse_args()
-    Handler.jellyfin_url = args.jellyfin
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Freeatre companion on port {args.port}, using Jellyfin at {args.jellyfin}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-
-
-if __name__ == "__main__":
-    main()

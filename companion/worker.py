@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Freeatre companion's worker: does everything except show the page and restart things.
+
+Only listens to this computer. The front (front.py) passes requests on to it.
+"""
+
+import argparse
+import os
+import re
+import socket
+import threading
+import time
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import lists
+from common import ApiError, Handler, as_user
+from wanted import Arr, Wanted
+
+ID = r"([0-9a-f]{32})"
+ROUTES = [
+    ("GET", re.compile(r"/api/playlists"), lists.list_playlists),
+    ("POST", re.compile(r"/api/playlists"), lists.create_playlist),
+    ("GET", re.compile(rf"/api/playlists/{ID}"), lists.get_playlist),
+    ("PUT", re.compile(rf"/api/playlists/{ID}"), lists.save_playlist),
+    ("PUT", re.compile(rf"/api/playlists/{ID}/watch-order"), lists.set_watch_order),
+    ("GET", re.compile(rf"/api/shows/{ID}"), lists.list_episodes),
+    ("POST", re.compile(r"/api/search"), lists.search),
+    ("POST", re.compile(r"/api/match"), lambda jellyfin, body: lists.match_text(jellyfin, str(body.get("text", "")))),
+    ("POST", re.compile(r"/api/export"), lists.export_playlist),
+]
+
+
+class WorkerHandler(Handler):
+    jellyfin_url = ""
+    wanted = Wanted(Arr("Sonarr", "", ""), Arr("Radarr", "", ""))
+
+    def route(self):
+        body = self.read_body()
+        if self.path == "/health":
+            return self.wanted.status()
+        jellyfin = as_user(self.jellyfin_url, self.headers)
+        if self.command == "GET":
+            if self.path == "/api/wanted/coming-soon":
+                return self.wanted.coming_soon(jellyfin)
+            found = re.fullmatch(rf"/api/wanted/(library|show)/{ID}", self.path)
+            if found:
+                return getattr(self.wanted, found[1])(jellyfin, found[2])
+        for method, pattern, action in ROUTES:
+            found = pattern.fullmatch(self.path)
+            if found and method == self.command:
+                return action(jellyfin, body, *found.groups())
+        raise ApiError(404, "Nothing here")
+
+
+def notify(message):
+    """Tell systemd how things are going, if it started this"""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(message.encode(), "\0" + address[1:] if address[0] == "@" else address)
+
+
+def watchdog(port):
+    """While requests are being answered, keep telling systemd. It restarts this if that stops"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    while True:
+        try:
+            with opener.open(f"http://127.0.0.1:{port}/health", timeout=10):
+                notify("WATCHDOG=1")
+        except OSError as ex:
+            print(f"Health check failed: {ex!r}", flush=True)
+        time.sleep(20)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=8766)
+    args = parser.parse_args()
+    env = os.environ
+    WorkerHandler.jellyfin_url = env.get("JELLYFIN_URL") or "http://localhost:8096"
+    WorkerHandler.wanted = Wanted(
+        Arr("Sonarr", env.get("SONARR_URL"), env.get("SONARR_KEY")),
+        Arr("Radarr", env.get("RADARR_URL"), env.get("RADARR_KEY")),
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), WorkerHandler)
+    server.daemon_threads = True
+    threading.Thread(target=WorkerHandler.wanted.run, daemon=True).start()
+    threading.Thread(target=watchdog, args=(args.port,), daemon=True).start()
+    notify("READY=1")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
