@@ -313,7 +313,7 @@ fun UserProfilePreferencesContent(
 val SubtitlePlaybackMode.stringRes: Int
     @StringRes get() =
         when (this) {
-            SubtitlePlaybackMode.DEFAULT -> R.string.subtitle_mode_default
+            SubtitlePlaybackMode.DEFAULT -> R.string.subtitle_mode_off
             SubtitlePlaybackMode.ALWAYS -> R.string.subtitle_mode_always
             SubtitlePlaybackMode.ONLY_FORCED -> R.string.subtitle_mode_only_forced
             SubtitlePlaybackMode.NONE -> R.string.subtitle_mode_none

@@ -23,6 +23,7 @@ import com.github.damontecres.wholphin.ui.util.ResProviderStringProvider
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -52,6 +53,7 @@ class StreamChoiceService
             stream: RelativeMediaStream?,
             activation: ActivationFlag = ActivationFlag.ACTIVATED,
         ) {
+            if (dto.type == BaseItemKind.MOVIE) return
             val type =
                 when (stream?.type ?: type) {
                     MediaStreamType.AUDIO -> SeriesTrackChoiceType.AUDIO
@@ -325,16 +327,21 @@ class StreamChoiceService
             } else {
                 val subtitleLanguage =
                     getPreferredLanguage(MediaStreamType.SUBTITLE, prefs, userConfig)
+                val profileMode = userConfig?.subtitleMode ?: SubtitlePlaybackMode.DEFAULT
+                val appMode = prefs.userPreferences?.subtitleMode ?: SubtitleModePreference.USE_USER_PROFILE
+                if (appMode == SubtitleModePreference.USE_USER_PROFILE && profileMode == SubtitlePlaybackMode.DEFAULT) {
+                    // Nobody has asked for anything else, so leave them off until they're turned on
+                    return findNeededTrack(candidates, subtitleLanguage, audioStreamLang) with StreamChoiceReason.UserPreferences
+                }
                 val subtitleMode =
-                    when (prefs.userPreferences?.subtitleMode) {
-                        SubtitleModePreference.USE_USER_PROFILE -> userConfig?.subtitleMode
+                    when (appMode) {
+                        SubtitleModePreference.USE_USER_PROFILE -> profileMode
                         SubtitleModePreference.DEFAULT -> SubtitlePlaybackMode.DEFAULT
                         SubtitleModePreference.SMART -> SubtitlePlaybackMode.SMART
                         SubtitleModePreference.ONLY_FORCED -> SubtitlePlaybackMode.ONLY_FORCED
                         SubtitleModePreference.ALWAYS -> SubtitlePlaybackMode.ALWAYS
                         SubtitleModePreference.NONE -> SubtitlePlaybackMode.NONE
-                        null -> SubtitlePlaybackMode.DEFAULT
-                    } ?: SubtitlePlaybackMode.DEFAULT
+                    }
                 val candidates =
                     candidates
                         .sortedWith(
@@ -447,6 +454,24 @@ class StreamChoiceService
             }
         }
 
+        /**
+         * Finds a track for only what isn't in the language being spoken, such as signs or a few foreign lines.
+         * Unlike [findForcedTrack], this wasn't asked for, so it ignores any that could be for everything.
+         */
+        private fun findNeededTrack(
+            candidates: List<MediaStream>,
+            subtitleLanguage: String?,
+            audioLanguage: String?,
+        ): MediaStream? =
+            findForcedTrack(
+                candidates.filter { track ->
+                    val title = track.title.orEmpty()
+                    track.isForced || (NEEDED_TITLE.containsMatchIn(title) && !FULL_TITLE.containsMatchIn(title))
+                },
+                subtitleLanguage,
+                audioLanguage,
+            )
+
         /** Finds a forced/signs track: subtitle pref -> audio -> unknown -> null. */
         private fun findForcedTrack(
             candidates: List<MediaStream>,
@@ -510,15 +535,20 @@ class StreamChoiceService
         suspend fun getSeriesTrackChoices(
             item: BaseItemDto,
             type: SeriesTrackChoiceType,
-        ): List<SeriesTrackChoice> = getSeriesTrackChoices(item.seriesId, item.parentId, type)
+        ): List<SeriesTrackChoice> =
+            if (item.type == BaseItemKind.MOVIE) {
+                // A film's parent is the folder with all of the others, which shouldn't affect each other
+                emptyList()
+            } else {
+                getSeriesTrackChoices(item.seriesId, item.parentId, type)
+            }
 
         suspend fun getSeriesTrackChoices(
             item: BaseItemDto,
             type: MediaStreamType,
         ): List<SeriesTrackChoice> =
             getSeriesTrackChoices(
-                seriesId = item.seriesId,
-                seasonId = item.parentId,
+                item = item,
                 type =
                     when (type) {
                         MediaStreamType.AUDIO -> SeriesTrackChoiceType.AUDIO
@@ -527,6 +557,9 @@ class StreamChoiceService
                     },
             )
     }
+
+private val NEEDED_TITLE = Regex("""\b(forced|signs)\b""", RegexOption.IGNORE_CASE)
+private val FULL_TITLE = Regex("""\b(full|dialog(ue)?|non|not|sdh)\b""", RegexOption.IGNORE_CASE)
 
 private val String?.isUnknown: Boolean
     get() =
@@ -631,6 +664,10 @@ fun scoreStreams(
                 }
                 if (choice.has(TrackFlag.SIGNS) && isSigns(s.stream)) {
                     score += 500
+                }
+                if (isForcedOrSigns(s.stream) && !choice.has(TrackFlag.FORCED) && !choice.has(TrackFlag.SIGNS)) {
+                    // Otherwise having the same position as the chosen one could pick this instead of full subtitles
+                    score -= 200
                 }
                 if (s.isDefault && choice.has(TrackFlag.DEFAULT)) {
                     score += 500

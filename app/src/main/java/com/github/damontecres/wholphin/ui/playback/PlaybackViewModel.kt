@@ -972,15 +972,34 @@ class PlaybackViewModel
                         )
                     }
 
-                    // Resolve ONLY_FORCED to actual track based on new audio language
+                    val chosen = state.value.currentItemPlayback
                     val resolvedSubtitleIndex =
-                        streamChoiceService.resolveSubtitleIndex(
-                            source = currentPlayback.mediaSourceInfo,
-                            audioStreamIndex = index,
-                            item = currentItem.item.data,
-                            subtitleIndex = currentPlayback.subtitleIndex,
-                            prefs = preferences,
-                        )
+                        if (chosen == null || chosen.subtitleIndex == TrackIndex.UNSPECIFIED) {
+                            // Which subtitles are needed can depend on the language being spoken
+                            val source = currentPlayback.mediaSourceInfo
+                            streamChoiceService
+                                .chooseSubtitleStream(
+                                    item = currentItem.item.data,
+                                    source = source,
+                                    audioStream =
+                                        source.mediaStreams?.firstOrNull {
+                                            it.index == index && it.type == MediaStreamType.AUDIO
+                                        },
+                                    itemPlayback = chosen,
+                                    stc = null,
+                                    prefs = preferences,
+                                )?.stream
+                                ?.index
+                        } else {
+                            // Resolve ONLY_FORCED to actual track based on new audio language
+                            streamChoiceService.resolveSubtitleIndex(
+                                source = currentPlayback.mediaSourceInfo,
+                                audioStreamIndex = index,
+                                item = currentItem.item.data,
+                                subtitleIndex = currentPlayback.subtitleIndex,
+                                prefs = preferences,
+                            )
+                        }
 
                     changeStreams(
                         item = currentItem.item,

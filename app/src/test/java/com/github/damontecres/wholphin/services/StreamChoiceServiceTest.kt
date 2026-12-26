@@ -965,6 +965,7 @@ fun mockServerRepo(
     return mocked
 }
 
+// The app's own default means something else, see SubtitlesOffByDefaultTest
 private fun runTest(input: TestInput) {
     val service =
         StreamChoiceService(
@@ -983,7 +984,14 @@ private fun runTest(input: TestInput) {
                     JellyfinUserPreferences(
                         preferredAudioLanguage = input.appAudioLang,
                         preferredSubtitleLanguage = input.appSubtitleLang,
-                        subtitleMode = input.appSubtitleMode,
+                        subtitleMode =
+                            if (input.appSubtitleMode == SubtitleModePreference.USE_USER_PROFILE &&
+                                input.userSubtitleMode == SubtitlePlaybackMode.DEFAULT
+                            ) {
+                                SubtitleModePreference.DEFAULT
+                            } else {
+                                input.appSubtitleMode
+                            },
                     ),
                 ),
         )

@@ -209,7 +209,8 @@ class ItemPlaybackRepository
                         } else {
                             val stream =
                                 RelativeMediaStream.from(trackIndex, source.mediaStreams.orEmpty())
-                            if (stream?.language != null) {
+                            // Even without a language, so that turning them on is always remembered
+                            if (stream != null) {
                                 streamChoiceService.saveSeriesTrackChoice(
                                     item.data,
                                     stream.type,

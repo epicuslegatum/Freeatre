@@ -962,7 +962,8 @@
 
     <string name="use_user_profile">Use your profile setting</string>
 
-    <string name="subtitle_mode_default">Default</string>
+    <string name="subtitle_mode_off">Off until you turn them on, except for foreign lines and signs</string>
+    <string name="subtitle_mode_default">Default track in the file</string>
     <string name="subtitle_mode_smart">Smart</string>
     <string name="subtitle_mode_only_forced">Only Forced</string>
     <string name="subtitle_mode_always">Always</string>
