@@ -120,9 +120,17 @@ fun SeriesPageContent(
     var lastSection by rememberInt(Section.EPISODES.ordinal)
     var focusedSection by remember { mutableStateOf<Section?>(null) }
 
+    // Passing the other seasons to get to the links shouldn't change which one is showing
+    var seasonBefore by rememberInt(position.seasonTabIndex)
+
     fun Modifier.section(section: Section) =
         onFocusChanged {
             if (it.hasFocus) {
+                if (section == Section.SEASONS && focusedSection != Section.SEASONS) {
+                    seasonBefore = position.seasonTabIndex
+                } else if (section == Section.LINKS && focusedSection == Section.SEASONS) {
+                    onSelectSeason(seasonBefore)
+                }
                 focusedSection = section
                 if (section != Section.LINKS) lastSection = section.ordinal
             }

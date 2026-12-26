@@ -215,7 +215,8 @@ class SeriesPageTest {
                             onSelectSeason = {
                                 if (it != position.seasonTabIndex) {
                                     position = SeriesOverviewPosition(it, 0)
-                                    state = state.copy(loadingSeason = true)
+                                    val loaded = (state.episodes as EpisodeList.Success).seasonId
+                                    state = state.copy(loadingSeason = loaded != id(it + 1))
                                 }
                             },
                             onFocusEpisode = { position = position.copy(episodeRowIndex = it) },
@@ -342,6 +343,7 @@ class SeriesPageTest {
         show()
         press(Key.DirectionUp, Key.DirectionRight, Key.DirectionRight)
         assertFocused("Cast")
+        assertEquals("Season 3 is still showing", 2, position.seasonTabIndex)
         press(Key.DirectionCenter)
         rule.onNode(isFocused() and hasAnySibling(hasText("Person 1"))).assertIsDisplayed()
         picture("cast")
