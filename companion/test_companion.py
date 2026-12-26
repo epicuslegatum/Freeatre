@@ -40,21 +40,12 @@ def jpeg(width, height, extra=b""):
 
 class FakeTmdb(BaseHTTPRequestHandler):
     asked = []
-    key = "k" * 32
-    images = {}
 
     def do_GET(self):
-        path, _, query = self.path.partition("?")
+        path = self.path
         self.asked.append(path)
-        query = dict(urllib.parse.parse_qsl(query))
         if path.startswith("/t/p/"):
             return self.reply(200, png(500, 200, path.encode()) if path.endswith("png") else jpeg(500, 750, path.encode()))
-        if query.get("api_key") != self.key:
-            return self.reply(401)
-        if path == "/3/find/200":
-            return self.reply(200, {"tv_results": [{"id": 22}], "movie_results": []})
-        if path in self.images:
-            return self.reply(200, self.images[path])
         return self.reply(404)
 
     reply = None
@@ -69,6 +60,7 @@ class FakeJellyfin(BaseHTTPRequestHandler):
     USER, PLAYLIST, SONGS = new_id(1), new_id(2), new_id(3)
     OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     other_prefs = {}
+    remote = {}
     image = b"RIFF\x00\xff"
 
     @classmethod
@@ -142,6 +134,9 @@ class FakeJellyfin(BaseHTTPRequestHandler):
             return self.reply(200, {"Id": self.TV, "CollectionType": "tvshows"})
         if parts[0] == "Items" and len(parts) == 2 and parts[1] in self.library:
             return self.reply(200, self.library[parts[1]])
+        if parts[0] == "Items" and parts[2:3] == ["RemoteImages"]:
+            assert query == {"providerName": "TheMovieDb"}
+            return self.reply(200, {"Images": self.remote.get(parts[1], [])})
         if parts[0] == "Items" and parts[2:3] == ["Images"]:
             if "format" in query:
                 return self.reply(200, png(300, 100) if parts[3] == "Logo" else jpeg(400, 600), "image/x")
@@ -614,8 +609,6 @@ class LookTest(CompanionTest):
 
 
 class ArtTest(CompanionTest):
-    FILM = "/3/movie/500/images"
-
     def setUp(self):
         super().setUp()
         self.folder = tempfile.TemporaryDirectory()
@@ -626,40 +619,38 @@ class ArtTest(CompanionTest):
         self.addCleanup(self.tmdb.server_close)
         self.addCleanup(self.tmdb.shutdown)
         FakeTmdb.asked = []
-        poster = {"aspect_ratio": 0.667}
-        FakeTmdb.images = {
-            self.FILM: {
-                "posters": [
-                    {"file_path": "/text.jpg", "iso_639_1": "en", **poster},
-                    {"file_path": "/clean.jpg", "iso_639_1": None, **poster},
-                    {"file_path": "/../x.jpg", "iso_639_1": None, **poster},
-                ],
-                "logos": [
-                    {"file_path": "/any.png", "iso_639_1": None, "aspect_ratio": 2.5},
-                    {"file_path": "/logo.svg", "iso_639_1": "en", "aspect_ratio": 2.5},
-                    {"file_path": "/logo.png", "iso_639_1": "en", "aspect_ratio": 2.5},
-                ],
-                "backdrops": [{"file_path": "/wide.jpg", "iso_639_1": None, "aspect_ratio": 1.778}],
-            },
-            "/3/tv/22/images": {"posters": [], "logos": [], "backdrops": []},
+        def remote(kind, path, language="", size=(1000, 1500), host="https://image.tmdb.org/t/p/original"):
+            return {"Type": kind, "Url": host + path, "Language": language, "Width": size[0], "Height": size[1]}
+
+        self.film = new_id(500)
+        FakeJellyfin.remote = {
+            self.film: [
+                remote("Primary", "/text.jpg", "en"),
+                remote("Primary", "/clean.jpg", size=(None, None)),
+                remote("Primary", "/square.jpg", size=(500, 500)),
+                remote("Primary", "/../x.jpg"),
+                remote("Primary", "/other.jpg", host="https://example.com"),
+                remote("Logo", "/any.png"),
+                remote("Logo", "/logo.svg", "en"),
+                remote("Logo", "/logo.png", "en", (500, 200)),
+                remote("Backdrop", "/wide.jpg", size=(1920, 1080)),
+                remote("Thumb", "/thumb.jpg", "en", (1920, 1080)),
+            ],
         }
         worker.WorkerHandler.wanted = wanted.Wanted(wanted.Arr("Sonarr", "", ""), wanted.Arr("Radarr", "", ""))
         worker.WorkerHandler.art = self.art = self.create()
         FakeJellyfin.policy = {"IsAdministrator": True}
-        self.film = new_id(500)
 
-    def create(self, key=FakeTmdb.key):
-        tmdb = art.Tmdb(key)
-        tmdb.api, tmdb.images = (f"http://127.0.0.1:{self.tmdb.server_port}/{p}" for p in ("3", "t/p"))
+    def create(self):
+        tmdb = art.Tmdb()
+        tmdb.opener = common.Jellyfin.opener
+        tmdb.images = f"http://127.0.0.1:{self.tmdb.server_port}/t/p"
         return art.Art(self.folder.name, tmdb, worker.WorkerHandler.wanted)
 
     def find_all(self):
         self.call("GET", "/api/art")
         for key, job in list(self.art.waiting.items()):
-            try:
-                self.art.look_for(key, *job)
-            except common.ApiError:
-                self.art.found[key] = {"checked": time.time(), "picture": None, "title": None}
+            self.art.look_for(key, *job)
         self.art.waiting.clear()
 
     def test_finds_them(self):
@@ -669,7 +660,7 @@ class ArtTest(CompanionTest):
         self.assertEqual({"p", "t"}, set(items[self.film]))
         self.assertIn("/t/p/w500/clean.jpg", FakeTmdb.asked)
         self.assertIn("/t/p/w500/logo.png", FakeTmdb.asked)
-        self.assertIn("/3/find/200", FakeTmdb.asked)
+        # Including the shows that had nothing
         self.assertEqual({}, self.art.waiting)
         # Anyone can load the image
         self.headers = {}
@@ -689,11 +680,24 @@ class ArtTest(CompanionTest):
         self.assertIn("p", self.call("GET", "/api/art")[1]["items"][self.film])
         self.assertEqual(self.art.found, self.create().found)
 
+    def test_someone_signs_out(self):
+        self.call("GET", "/api/art")
+        for key, (_, *job) in self.art.waiting.items():
+            self.art.waiting[key] = (common.Jellyfin(worker.WorkerHandler.jellyfin_url, "old", FakeJellyfin.USER), *job)
+        threading.Thread(target=self.art.run, daemon=True).start()
+        for _ in range(100):
+            if not self.art.waiting:
+                break
+            time.sleep(0.05)
+        self.assertEqual(({}, {}), (self.art.waiting, self.art.found))
+
     def test_missing_films(self):
+        # They can't be looked up until they're in Jellyfin, but use anything that's already known
+        self.find_all()
         source = {**film(90, "Later"), "tmdbId": 500}
         worker.WorkerHandler.wanted.films = {90: source}
         FakeJellyfin.library.pop(self.film)
-        self.find_all()
+        worker.WorkerHandler.wanted.people.clear()
         self.assertEqual([wanted.stable_id("film", 90)], list(self.call("GET", "/api/art")[1]["items"]))
         FakeJellyfin.policy = {"MaxParentalRating": 12}
         worker.WorkerHandler.wanted.people.clear()
@@ -734,16 +738,22 @@ class ArtTest(CompanionTest):
         FakeJellyfin.policy = {}
         self.assertEqual(200, self.call("GET", "/api/art")[0])
         for call in (("GET", "/api/art/list"), ("GET", f"/api/art/item/{self.film}"), ("PUT", f"/api/art/item/{self.film}", {}),
-                     ("POST", "/api/art/fetch", {}), ("POST", "/api/art/upload", {})):  # fmt: skip
+                     ("POST", "/api/art/fetch", {}), ("POST", "/api/art/upload", {}), ("POST", "/api/art/link", {})):  # fmt: skip
             self.assertEqual(403, self.call(*call)[0], call)
 
-    def test_without_a_key(self):
-        worker.WorkerHandler.art = self.create("")
-        result = self.call("GET", "/api/art/list")[1]
-        self.assertEqual((False, 0), (result["ready"], result["waiting"]))
-        self.assertIn("no TMDB key", self.call("GET", f"/api/art/item/{self.film}")[1]["problem"])
-        worker.WorkerHandler.art = self.create("wrong")
-        self.assertIn("doesn't accept", self.call("GET", f"/api/art/item/{self.film}")[1]["problem"])
+    def test_links(self):
+        for bad in ("", "x", "ftp://example.com/a.jpg", "file:///etc/passwd", "http://127.0.0.1/a.jpg", "http://localhost:8766/api/look",
+                    "http://192.168.1.1/a.png", "http://[::1]/a.png", "http://169.254.169.254/", "http://a:b@example.com/a.png"):  # fmt: skip
+            self.assertEqual(400, self.call("POST", "/api/art/link", {"url": bad})[0], bad)
+        # Nor by being sent there from somewhere else
+        with self.assertRaises(common.ApiError):
+            art.CheckedRedirects().redirect_request(None, None, 302, "", {}, "http://10.0.0.1/a.png")
+        with mock.patch("art.check_link"):
+            base = f"http://127.0.0.1:{self.tmdb.server_port}"
+            self.assertEqual(502, self.call("POST", "/api/art/link", {"url": "http://127.0.0.1:1/a.png"})[0])
+            self.assertEqual(404, self.call("POST", "/api/art/link", {"url": f"{base}/nothing"})[0])
+            # The test server says that everything is JSON
+            self.assertEqual(400, self.call("POST", "/api/art/link", {"url": f"{base}/t/p/a.png"})[0])
 
     def test_deletes_what_nothing_uses(self):
         self.find_all()

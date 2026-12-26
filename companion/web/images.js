@@ -31,8 +31,7 @@ async function openImages() {
     onclick: () => { gallery.filter = key; gallery.shown = PAGE; drawGallery(); },
   }, label));
   const note = data.error ? el('p', { className: 'error' }, `${data.error}. It keeps trying.`)
-    : !data.ready ? el('p', { className: 'error' }, 'Without a TMDB key, only your own uploads and what Jellyfin has can be used. Run the companion’s install script again to add one.')
-      : data.waiting ? el('p', { className: 'quiet' }, `Still looking for images for ${plural(data.waiting, 'title')}. Reload the page to see more.`) : null;
+    : data.waiting ? el('p', { className: 'quiet' }, `Still looking for images for ${plural(data.waiting, 'title')}. Reload the page to see more.`) : null;
   view.classList.add('wide');
   view.replaceChildren(...[
     el('div', { className: 'bar' },
@@ -42,7 +41,7 @@ async function openImages() {
     el('div', { className: 'bar finder' }, search, ...filters),
     el('div', { className: 'gallery' }),
     el('button', { className: 'more', onclick: () => { gallery.shown += PAGE; drawGallery(); } }, 'Show more'),
-    el('p', { className: 'quiet credit' }, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'),
+    el('p', { className: 'quiet credit' }, 'Images are from TMDB, found by Jellyfin.'),
   ].filter(Boolean));
   drawGallery();
   scrollTo(0, gallery.scroll);
@@ -325,15 +324,15 @@ function showPart(part) {
   const tmdb = (list, kind, text) => list.map((image) => thumb(`https://image.tmdb.org/t/p/${kind === 'backdrop' ? 'w300' : 'w185'}${image.path}`, image.ratio, kind === 'title',
     (button) => run(button, async () => choose(part, await api('POST', 'art/fetch', { kind, path: image.path }), text))));
   const mine = (image, text) => (image ? [thumb(`/api/art/file/${image.file}`, image.ratio, part === 'title', () => choose(part, image, text))] : []);
-  const upload = uploadButton(part);
+  const own = [uploadButton(part), linkButton(part)];
   box.replaceChildren(...[
     problem ? el('p', { className: 'error' }, `${problem}.`) : null,
     ...(part === 'picture'
-      ? [el('div', { className: 'bar' }, upload),
+      ? [el('div', { className: 'bar' }, ...own),
         ...group('Text-free posters', tmdb(options.clean, 'picture')),
         ...group('Backdrops', tmdb(options.backdrops, 'backdrop')),
         ...group('With text, so no floating title', [...mine(jellyfin.poster, true), ...tmdb(options.posters, 'picture', true)])]
-      : [el('div', { className: 'bar' }, upload,
+      : [el('div', { className: 'bar' }, ...own,
         el('button', { onclick: () => choose('title', { use: 'words' }) }, 'Write it instead'),
         el('button', { onclick: () => choose('title', { use: 'none' }) }, 'No title')),
       ...group('Title images', [...mine(jellyfin.title), ...tmdb(options.titles, 'title')])]),
@@ -371,6 +370,38 @@ function uploadButton(part) {
     choose(part, await api('POST', 'art/upload', { data }));
   }));
   return el('span', {}, input, button);
+}
+
+function linkButton(part) {
+  return el('button', { onclick: () => {
+    const url = el('input', { type: 'url', required: true, placeholder: 'https://' });
+    const button = el('button', { className: 'main' }, 'Use it');
+    openDialog(el('form', {
+      onsubmit: (event) => {
+        event.preventDefault();
+        run(button, async () => {
+          const data = await shrink(await fetchLink(url.value), part === 'title');
+          choose(part, await api('POST', 'art/upload', { data }));
+          dialog.close();
+        });
+      },
+    },
+    el('h2', {}, 'Use a link'),
+    el('p', { className: 'quiet' }, "The address of the image itself, not the page it's on."),
+    el('label', {}, el('span', {}, 'Link'), url),
+    el('div', { className: 'bar' }, closeButton(), button)));
+  } }, 'Use a link');
+}
+
+/** Through the companion, since most websites don't let other pages read their images */
+async function fetchLink(url) {
+  const response = await fetch('/api/art/link', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Freeatre-Token': session.token, 'X-Freeatre-User': session.user },
+    body: JSON.stringify({ url }),
+  });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Couldn't get that image");
+  return response.blob();
 }
 
 /** Any image that the browser can open, as a sensibly sized JPEG or, to keep see-through parts, PNG */

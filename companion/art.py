@@ -1,4 +1,4 @@
-"""Pictures and titles for cards: found on TMDB by themselves, or chosen on the web page
+"""Pictures and titles for cards: found by Jellyfin, or chosen on the web page
 
 Everything's kept as files here rather than in Jellyfin, so other Jellyfin apps don't change.
 """
@@ -6,9 +6,12 @@ Everything's kept as files here rather than in Jellyfin, so other Jellyfin apps 
 import base64
 import binascii
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import struct
 import tempfile
 import threading
@@ -18,15 +21,19 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from common import ApiError, Raw, check_id
+from common import VERSION, ApiError, Raw, check_id
 from look import check_admin
 from wanted import has_files, stable_id
 
 FILE = re.compile(r"[0-9a-f]{32}\.(jpg|png)")
 TMDB_FILE = re.compile(r"/[A-Za-z0-9]+\.(jpg|png)")
+TMDB_URL = re.compile(r"https://image\.tmdb\.org/t/p/[a-z0-9_]+(/[A-Za-z0-9]+\.(?:jpg|png))")
 TYPES = {"jpg": "image/jpeg", "png": "image/png"}
 # Look again for things that had nothing
 RECHECK = 30 * 24 * 3600
+# Sooner if there was nothing at all, since that can mean something went wrong
+RECHECK_EMPTY = 24 * 3600
+LINK_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"}
 FLUSH = 60
 RETRY = 60
 KEEP_UNUSED = 24 * 3600
@@ -34,79 +41,80 @@ MAX_FILE = 8 * 1024 * 1024
 OPTIONS = 60
 
 
+def open_url(opener, url):
+    request = urllib.request.Request(url, headers={"User-Agent": f"Freeatre/{VERSION}", "Accept": "image/*"})
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.read(MAX_FILE + 1), response.headers.get_content_type()
+    except urllib.error.HTTPError as ex:
+        with ex:
+            if ex.code == 404:
+                raise ApiError(404, "That image isn't there any more") from ex
+            raise ApiError(502, f"The website refused to send that image ({ex.code})") from ex
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as ex:
+        raise ApiError(502, "Can't reach the website that has that image") from ex
+
+
 class Tmdb:
-    api = "https://api.themoviedb.org/3"
+    """Jellyfin searches TMDB, so this only downloads what that finds. It doesn't need a key."""
+
     images = "https://image.tmdb.org/t/p"
+    provider = "TheMovieDb"
 
-    def __init__(self, key):
-        self.key = key or ""
+    def __init__(self):
+        self.opener = urllib.request.build_opener()
 
-    def open(self, url, headers=None):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=30) as response:
-                return response.read(MAX_FILE + 1)
-        except urllib.error.HTTPError as ex:
-            with ex:
-                if ex.code == 401:
-                    raise ApiError(502, "TMDB doesn't accept the key") from ex
-                if ex.code == 404:
-                    raise ApiError(404, "TMDB doesn't have that") from ex
-                raise ApiError(502, f"TMDB returned an error ({ex.code})") from ex
-        except (urllib.error.URLError, OSError) as ex:
-            raise ApiError(502, "Can't reach TMDB") from ex
-
-    def get(self, path, **query):
-        if not self.key:
-            raise ApiError(501, "There's no TMDB key yet. Run the install script again to add one")
-        headers = {"Accept": "application/json"}
-        # They give everyone a short key and a long one, and either works
-        if len(self.key) > 40:
-            headers["Authorization"] = f"Bearer {self.key}"
-        else:
-            query["api_key"] = self.key
-        try:
-            return json.loads(self.open(f"{self.api}{path}?{urllib.parse.urlencode(query)}", headers))
-        except ValueError as ex:
-            raise ApiError(502, "TMDB didn't answer as expected") from ex
-
-    def find(self, kind, ids):
-        """Their id for something, or None"""
-        if ids.get("tmdb"):
-            return str(ids["tmdb"])
-        for provider in ("imdb", "tvdb"):
-            if ids.get(provider):
-                found = self.get(f"/find/{urllib.parse.quote(str(ids[provider]), safe='')}", external_source=f"{provider}_id")
-                results = found.get("tv_results" if kind == "show" else "movie_results") or []
-                if results:
-                    return str(results[0]["id"])
-        return None
-
-    def options(self, kind, ids):
+    def options(self, jellyfin, identity):
         """Every picture and title that could suit, best first"""
-        number = self.find(kind, ids)
-        if not number or not number.isdigit():
-            return {"clean": [], "posters": [], "backdrops": [], "titles": []}
-        found = self.get(f"/{'tv' if kind == 'show' else 'movie'}/{number}/images", include_image_language="null,en")
+        # Only theirs, since others don't say reliably whether there's text on a poster
+        found = jellyfin.call("GET", f"/Items/{identity}/RemoteImages", {"providerName": self.provider})
+        kinds = {"Primary": [], "Backdrop": [], "Logo": []}
+        for image in (found or {}).get("Images") or []:
+            path = TMDB_URL.fullmatch(image.get("Url") or "")
+            if path and image.get("Type") in kinds:
+                width, height = image.get("Width"), image.get("Height")
+                usual = {"Primary": 2 / 3, "Backdrop": 16 / 9, "Logo": 2.5}[image["Type"]]
+                ratio = width / height if width and height else usual
+                kinds[image["Type"]].append((image.get("Language") or "", {"path": path[1], "ratio": round(ratio, 3)}))
 
-        def tidy(name, wanted):
-            images = [i for i in found.get(name) or [] if TMDB_FILE.fullmatch(i.get("file_path") or "") and wanted(i)]
-            return [{"path": i["file_path"], "ratio": round(i.get("aspect_ratio") or 1, 3)} for i in images[:OPTIONS]]
+        def pick(kind, wanted):
+            return [image for language, image in kinds[kind] if wanted(language, image)][:OPTIONS]
 
-        def upright(i):
-            return 0.6 < (i.get("aspect_ratio") or 0) < 0.75
+        def upright(image):
+            return 0.6 < image["ratio"] < 0.75
 
-        titles = tidy("logos", lambda i: i.get("iso_639_1") == "en") + tidy("logos", lambda i: not i.get("iso_639_1"))
         return {
-            "clean": tidy("posters", lambda i: not i.get("iso_639_1") and upright(i)),
-            "posters": tidy("posters", lambda i: i.get("iso_639_1") and upright(i)),
-            "backdrops": tidy("backdrops", lambda i: not i.get("iso_639_1")),
-            "titles": titles[:OPTIONS],
+            "clean": pick("Primary", lambda language, image: not language and upright(image)),
+            "posters": pick("Primary", lambda language, image: language and upright(image)),
+            "backdrops": pick("Backdrop", lambda language, _: not language),
+            # Jellyfin only sends the library's language, English and those without one
+            "titles": (pick("Logo", lambda language, _: language) + pick("Logo", lambda language, _: not language))[:OPTIONS],
         }
 
     def download(self, path, size):
         if not TMDB_FILE.fullmatch(path):
             raise ApiError(400, "That isn't one of TMDB's images")
-        return self.open(f"{self.images}/{size}{path}")
+        return open_url(self.opener, f"{self.images}/{size}{path}")[0]
+
+
+def check_link(url):
+    """Only the internet, so that a link can't be used to look around the network that this is on"""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None:
+        raise ApiError(400, "Links start with http:// or https://")
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        addresses = {found[4][0] for found in socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)}
+    except (OSError, ValueError) as ex:
+        raise ApiError(400, "Can't find that website") from ex
+    if not all(ipaddress.ip_address(address.partition("%")[0]).is_global for address in addresses):
+        raise ApiError(400, "That link is to something on a private network. Upload the image instead")
+
+
+class CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_link(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def measure(data):
@@ -150,7 +158,7 @@ class Art:
     def __init__(self, folder=None, tmdb=None, wanted=None):
         self.folder = Path(folder) / "art" if folder else None
         self.file = Path(folder) / "art.json" if folder else None
-        self.tmdb = tmdb or Tmdb("")
+        self.tmdb = tmdb or Tmdb()
         self.wanted = wanted
         self.lock = threading.RLock()
         self.wake = threading.Event()
@@ -232,19 +240,25 @@ class Art:
 
     # -- Finding things by itself --
 
-    def ask_for(self, key, kind, ids, has_title):
+    def ask_for(self, key, jellyfin, identity, has_title):
         """Look for something later, unless that's been done"""
         found = self.found.get(key) or {}
-        has_picture = found.get("picture") or time.time() - found.get("checked", 0) < RECHECK
-        if has_picture and (has_title or "title" in found):
+        has_picture = found.get("picture") or time.time() - found.get("checked", 0) < (RECHECK_EMPTY if found.get("empty") else RECHECK)
+        if has_picture and (has_title or "title" in found or found.get("empty")):
             return
-        if self.tmdb.key and self.folder and key not in self.waiting:
-            self.waiting[key] = (kind, ids, has_title)
+        if self.folder and key not in self.waiting:
+            # Asks as whoever this was for, which is only kept in memory
+            self.waiting[key] = (jellyfin, identity, has_title)
             self.wake.set()
 
-    def look_for(self, key, kind, ids, has_title):
-        options = self.tmdb.options(kind, ids)
+    def look_for(self, key, jellyfin, identity, has_title):
+        options = self.tmdb.options(jellyfin, identity)
         found = {"checked": int(time.time()), "picture": None}
+        if not any(options.values()):
+            found["empty"] = True
+            with self.lock:
+                self.found[key] = found
+            return
         if options["clean"]:
             found["picture"] = self.keep(self.tmdb.download(options["clean"][0]["path"], "w500"))
         if not has_title:
@@ -275,6 +289,11 @@ class Art:
                 self.error = None
                 unsaved += 1
             except ApiError as ex:
+                if ex.status in (401, 403):
+                    # They've signed out, so leave it for the next person who's signed in
+                    with self.lock:
+                        self.waiting.pop(key, None)
+                    continue
                 if ex.status not in (400, 404):
                     # Not this one's fault, so try it again
                     self.error = ex.message
@@ -297,7 +316,7 @@ class Art:
             kind = "show" if item["Type"] == "Series" else "film"
             identity = check_id(item["Id"])
             ids = ids_of(item)
-            yield identity, key_of(kind, ids, identity), kind, ids, "Logo" in (item.get("ImageTags") or {}), item
+            yield identity, key_of(kind, ids, identity), kind, "Logo" in (item.get("ImageTags") or {}), item
 
     def missing(self, jellyfin):
         """Sonarr's and Radarr's, by the ids that they have on the TV"""
@@ -309,7 +328,7 @@ class Art:
             if source.get("monitored") and not has_files(kind, source):
                 ids = {p: str(source[f"{p}Id"]) for p in ("tmdb", "tvdb", "imdb") if source.get(f"{p}Id")}
                 identity = stable_id(kind, source["id"])
-                yield identity, key_of(kind, ids, identity), kind, ids
+                yield identity, key_of(kind, ids, identity)
 
     def entry(self, key):
         """What to use: p is the picture, t the title, and c lists which of those someone chose"""
@@ -330,11 +349,10 @@ class Art:
         result = {}
         with self.lock:
             version = self.version
-            for identity, key, kind, ids, has_title, _ in items:
-                self.ask_for(key, kind, ids, has_title)
+            for identity, key, _, has_title, _ in items:
+                self.ask_for(key, jellyfin, identity, has_title)
                 result[identity] = self.entry(key)
-            for identity, key, kind, ids in missing:
-                self.ask_for(key, kind, ids, False)
+            for identity, key in missing:
                 result[identity] = self.entry(key)
         return {"version": version, "items": {k: v for k, v in result.items() if v}}
 
@@ -345,8 +363,8 @@ class Art:
         items = list(self.items(jellyfin))
         with self.lock:
             found = []
-            for identity, key, kind, ids, has_title, item in items:
-                self.ask_for(key, kind, ids, has_title)
+            for identity, key, kind, has_title, item in items:
+                self.ask_for(key, jellyfin, identity, has_title)
                 entry = self.entry(key)
                 found.append(
                     {
@@ -360,20 +378,20 @@ class Art:
                     }
                 )
             waiting = len(self.waiting)
-        return {"items": found, "waiting": waiting, "error": self.error, "ready": bool(self.tmdb.key)}
+        return {"items": found, "waiting": waiting, "error": self.error}
 
     def find_item(self, jellyfin, wanted):
         check_admin(jellyfin)
-        for identity, key, kind, ids, has_title, item in self.items(jellyfin):
+        for identity, key, _, _, item in self.items(jellyfin):
             if identity == wanted:
-                return key, kind, ids, has_title, item
+                return key, item
         raise ApiError(404, "That isn't in your library")
 
     def one(self, jellyfin, _, identity):
-        key, kind, ids, has_title, item = self.find_item(jellyfin, identity)
+        key, item = self.find_item(jellyfin, identity)
         options, problem = {"clean": [], "posters": [], "backdrops": [], "titles": []}, None
         try:
-            options = self.tmdb.options(kind, ids)
+            options = self.tmdb.options(jellyfin, identity)
         except ApiError as ex:
             problem = ex.message
         mine = {}
@@ -387,7 +405,7 @@ class Art:
             "name": item["Name"],
             "year": item.get("ProductionYear"),
             "art": self.entry(key),
-            "found": {k: v for k, v in (self.found.get(key) or {}).items() if k != "checked"},
+            "found": {k: v for k, v in (self.found.get(key) or {}).items() if k in ("picture", "title")},
             "jellyfin": mine,
             "options": options,
             "problem": problem,
@@ -406,6 +424,20 @@ class Art:
             raise ApiError(400, "Say what it's for")
         return self.keep(self.tmdb.download(str(body.get("path")), size))
 
+    def link(self, jellyfin, body):
+        """The image at an address, for the page to convert and send back"""
+        check_admin(jellyfin)
+        url = str(body.get("url") or "").strip()
+        check_link(url)
+        # Without a proxy, which would look up the address for itself
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), CheckedRedirects)
+        data, content_type = open_url(opener, url)
+        if content_type not in LINK_TYPES:
+            raise ApiError(400, "That link is to a page, not an image. Try right-clicking the image and copying its address")
+        if len(data) > MAX_FILE:
+            raise ApiError(400, "That image is too big")
+        return Raw(data, content_type)
+
     def upload(self, jellyfin, body):
         check_admin(jellyfin)
         try:
@@ -415,7 +447,7 @@ class Art:
 
     def choose(self, jellyfin, body, identity):
         """Set the picture and the title, where nothing means to go back to finding it"""
-        key, *_ = self.find_item(jellyfin, identity)
+        key, _ = self.find_item(jellyfin, identity)
         chosen = {}
         for name in ("picture", "title"):
             part = body.get(name)

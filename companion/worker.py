@@ -57,6 +57,7 @@ class WorkerHandler(Handler):
             ("GET", "/api/art"): lambda: self.art.for_tv(jellyfin),
             ("GET", "/api/art/list"): lambda: self.art.for_page(jellyfin),
             ("POST", "/api/art/fetch"): lambda: self.art.fetch(jellyfin, body),
+            ("POST", "/api/art/link"): lambda: self.art.link(jellyfin, body),
             ("POST", "/api/art/upload"): lambda: self.art.upload(jellyfin, body),
         }.get((self.command, self.path))
         if looks:
@@ -121,7 +122,7 @@ def main():
     )
     # Set by systemd, see StateDirectory in install.sh
     WorkerHandler.looks = look.Looks(env.get("STATE_DIRECTORY"))
-    WorkerHandler.art = art.Art(env.get("STATE_DIRECTORY"), art.Tmdb(env.get("TMDB_KEY")), WorkerHandler.wanted)
+    WorkerHandler.art = art.Art(env.get("STATE_DIRECTORY"), wanted=WorkerHandler.wanted)
     server = ThreadingHTTPServer(("127.0.0.1", args.port), WorkerHandler)
     server.daemon_threads = True
     threading.Thread(target=WorkerHandler.wanted.run, daemon=True).start()
