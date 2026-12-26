@@ -44,6 +44,23 @@ abstract class RequestPager<T>(
         return this
     }
 
+    /**
+     * Start with what was here last time instead of waiting. Use [refresh] afterwards.
+     */
+    suspend fun seed(
+        firstItems: List<T>,
+        total: Int,
+    ) = mutex.withLock {
+        totalCount = total
+        cachedPages.put(0, firstItems.take(pageSize).toMutableList())
+        items = ItemList(totalCount, pageSize, cachedPages.asMap())
+    }
+
+    /**
+     * What to give to [seed] next time
+     */
+    fun firstItems(count: Int): List<T> = cachedPages.getIfPresent(0)?.take(count).orEmpty()
+
     override operator fun get(index: Int): T? {
         if (index in 0..<totalCount) {
             val item = items[index]
@@ -107,7 +124,7 @@ abstract class RequestPager<T>(
     }
 
     suspend fun refresh() {
-        cachedPages.asMap().keys.forEachIndexed { index, pageNum ->
+        cachedPages.asMap().keys.sorted().forEachIndexed { index, pageNum ->
             if (DEBUG) Timber.v("refresh: pageNum=%s", pageNum)
             fetchPageBlocking(pageNum * pageSize, index == 0)
         }

@@ -40,15 +40,19 @@ import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilterOverride
 import com.github.damontecres.wholphin.data.model.LibraryDisplayInfo
+import com.github.damontecres.wholphin.data.model.WantedItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CachedPage
+import com.github.damontecres.wholphin.services.CachedRow
 import com.github.damontecres.wholphin.services.CompanionService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.PageCache
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.ThemeSongPlayer
@@ -88,6 +92,9 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -96,7 +103,10 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.ApiClientException
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
@@ -132,6 +142,7 @@ class CollectionFolderViewModel
         val serverReportService: ServerReportService,
         private val filterOptionCache: FilterOptionCache,
         private val companionService: CompanionService,
+        private val pageCache: PageCache,
         @Assisted val itemId: String,
         @Assisted initialSortAndDirection: SortAndDirection?,
         @Assisted("recursive") private val recursive: Boolean,
@@ -168,19 +179,32 @@ class CollectionFolderViewModel
         init {
             viewModelScope.launchIO {
                 try {
-                    val item =
-                        itemId.toUUIDOrNull()?.let {
-                            api.libraryApi
-                                .getItem(it)
-                                .content
-                                .let(::BaseItem)
-                        }
-
                     val libraryDisplayInfo =
                         serverRepository.currentUser?.let { user ->
                             val id = collectionFilter.libraryDisplayInfoIdOverride ?: itemId
                             libraryDisplayInfoDao.getItem(user, id)
                         }
+                    val filterToUse =
+                        if (collectionFilter.useSavedLibraryDisplayInfo && libraryDisplayInfo?.filter != null) {
+                            collectionFilter.filter.merge(libraryDisplayInfo.filter)
+                        } else {
+                            collectionFilter.filter
+                        }
+                    val savedSort = libraryDisplayInfo?.sortAndDirection.takeIf { collectionFilter.useSavedLibraryDisplayInfo }
+                    val savedItem =
+                        cacheKey(savedSort ?: initialSortAndDirection ?: SortAndDirection.DEFAULT, recursive, filterToUse)
+                            ?.let { pageCache.getPage(it) }
+                            ?.parent
+                            ?.let(::BaseItem)
+                    val item =
+                        savedItem ?: itemId.toUUIDOrNull()?.let {
+                            api.libraryApi
+                                .getItem(it)
+                                .content
+                                .let(::BaseItem)
+                        }
+                    if (savedItem != null) checkStillAvailable(savedItem.id)
+
                     val ancestorDisplayInfo =
                         if (libraryDisplayInfo?.viewOptions == null && item != null) {
                             getAncestorDisplayInfo(item)
@@ -204,13 +228,6 @@ class CollectionFolderViewModel
                             null
                         } ?: initialSortAndDirection ?: SortAndDirection.DEFAULT
 
-                    val filterToUse =
-                        if (collectionFilter.useSavedLibraryDisplayInfo && libraryDisplayInfo?.filter != null) {
-                            collectionFilter.filter.merge(libraryDisplayInfo.filter)
-                        } else {
-                            collectionFilter.filter
-                        }
-
                     _state.update { it.copy(item = DataLoadingState.Success(item)) }
                     loadResults(true, sortAndDirection, recursive, filterToUse, useSeriesForPrimary)
                         .join()
@@ -231,6 +248,35 @@ class CollectionFolderViewModel
                     Timber.e(ex, "Error refreshing after deleted item")
                 }.launchIn(viewModelScope)
         }
+
+        /**
+         * The page can open from what was saved, so make sure that the user can still see this library
+         */
+        private fun checkStillAvailable(libraryId: UUID) {
+            viewModelScope.launchIO {
+                try {
+                    api.libraryApi.getItem(libraryId)
+                } catch (ex: InvalidStatusException) {
+                    Timber.w(ex, "Library %s is no longer available", libraryId)
+                    pageCache.removeAll(CACHE_KIND)
+                    _state.update { it.copy(item = DataLoadingState.Error(ex)) }
+                } catch (ex: ApiClientException) {
+                    // The items will fail too, which gets shown to the user
+                    Timber.w(ex, "Could not check library %s", libraryId)
+                }
+            }
+        }
+
+        private fun cacheKey(
+            sortAndDirection: SortAndDirection,
+            recursive: Boolean,
+            filter: GetItemsFilter,
+        ): String? =
+            if (filter.override == GetItemsFilterOverride.NONE) {
+                pageCache.key(CACHE_KIND, itemId, sortAndDirection, recursive, useSeriesForPrimary, Json.encodeToString(filter))
+            } else {
+                null
+            }
 
         private suspend fun refreshAfterDelete(
             position: Int,
@@ -385,7 +431,24 @@ class CollectionFolderViewModel
             recursive: Boolean,
             filter: GetItemsFilter,
             useSeriesForPrimary: Boolean,
-        ) = viewModelScope.launch(WholphinDispatchers.IO) {
+        ): Job {
+            loadJob?.cancel()
+            return viewModelScope
+                .launch(WholphinDispatchers.IO) {
+                    loadPage(sortAndDirection, recursive, filter, useSeriesForPrimary)
+                }.also { loadJob = it }
+        }
+
+        private var loadJob: Job? = null
+
+        private suspend fun loadPage(
+            sortAndDirection: SortAndDirection,
+            recursive: Boolean,
+            filter: GetItemsFilter,
+            useSeriesForPrimary: Boolean,
+        ) = coroutineScope {
+            val key = cacheKey(sortAndDirection, recursive, filter)
+            val saved = key?.let { pageCache.getPage(it) }?.rows?.singleOrNull()
             _state.update {
                 it.copy(
                     items = DataLoadingState.Loading,
@@ -395,15 +458,41 @@ class CollectionFolderViewModel
                 )
             }
             try {
-                val newPager =
-                    createPager(sortAndDirection, recursive, filter, useSeriesForPrimary).init()
-                if (newPager.isNotEmpty()) newPager.getBlocking(0)
-                _state.update {
-                    it.copy(
-                        items = DataLoadingState.Success(newPager),
-                        backgroundLoading = LoadingState.Success,
-                    )
+                val newPager = createPager(sortAndDirection, recursive, filter, useSeriesForPrimary)
+
+                fun show() =
+                    _state.update {
+                        it.copy(
+                            items = DataLoadingState.Success(newPager),
+                            backgroundLoading = LoadingState.Success,
+                        )
+                    }
+
+                // The library doesn't wait for these, since they come from somewhere else
+                val wantedLibraryId = getWantedLibraryId(filter)
+                val byName = sortAndDirection.sort == ItemSortBy.SORT_NAME
+
+                fun List<WantedItem>.toExtras() = map { ExtraItem(it.toBaseItem(), if (byName) it.before else null) }
+                val wanted = wantedLibraryId?.let { id -> async { companionService.getForLibrary(id) } }
+                wantedLibraryId?.let { companionService.getLastForLibrary(it) }?.let { newPager.updateExtras(it.toExtras(), -1) }
+
+                if (saved != null) {
+                    newPager.seed(saved.items.map { BaseItem(it, useSeriesForPrimary) }, saved.total)
+                    show()
+                    newPager.refresh()
+                } else {
+                    newPager.init()
+                    if (newPager.isNotEmpty()) newPager.getBlocking(0)
+                    show()
                 }
+                val library = state.value.item.successValue
+                if (key != null && (library?.type == BaseItemKind.COLLECTION_FOLDER || library?.type == BaseItemKind.USER_VIEW)) {
+                    val row = CachedRow(newPager.firstItems(PageCache.MAX_ITEMS).map { it.data }, newPager.serverSize)
+                    pageCache.putPage(key, CachedPage(listOf(row), library.data))
+                }
+                wanted?.await()?.let { newPager.updateExtras(it.toExtras(), position) }
+            } catch (ex: CancellationException) {
+                throw ex
             } catch (ex: Exception) {
                 Timber.e(
                     ex,
@@ -411,40 +500,39 @@ class CollectionFolderViewModel
                     sortAndDirection,
                     filter,
                 )
-                _state.update {
-                    it.copy(
-                        items = DataLoadingState.Error(ex),
-                        backgroundLoading = LoadingState.Pending,
-                    )
+                if (saved != null && ex !is InvalidStatusException) {
+                    // What was saved is more useful than an error
+                    showToast(context, context.getString(R.string.could_not_update))
+                } else {
+                    key?.let { pageCache.remove(it) }
+                    _state.update {
+                        it.copy(
+                            items = DataLoadingState.Error(ex),
+                            backgroundLoading = LoadingState.Pending,
+                        )
+                    }
                 }
             }
         }
 
         /**
-         * Get what the library doesn't have yet. Filters can't be applied to these, so any hide them.
+         * The library to add wanted items to, or null if not to. Filters can't be applied to these, so any hide them.
          */
-        private suspend fun getWanted(
-            sortAndDirection: SortAndDirection,
-            filter: GetItemsFilter,
-        ): List<ExtraItem> {
-            val library = state.value.item.successValue ?: return emptyList()
+        private fun getWantedLibraryId(filter: GetItemsFilter): UUID? {
+            val library = state.value.item.successValue ?: return null
             val type =
                 when (library.data.collectionType) {
                     CollectionType.TVSHOWS -> BaseItemKind.SERIES
                     CollectionType.MOVIES -> BaseItemKind.MOVIE
-                    else -> return emptyList()
+                    else -> return null
                 }
             val unfiltered =
                 filter.copy(includeItemTypes = null) == GetItemsFilter() &&
                     (filter.includeItemTypes == listOf(type) || (filter.includeItemTypes == null && type == BaseItemKind.MOVIE))
-            if (!recursive || !unfiltered) return emptyList()
-            val byName = sortAndDirection.sort == ItemSortBy.SORT_NAME
-            return companionService
-                .getForLibrary(library.id)
-                .map { ExtraItem(it.toBaseItem(), if (byName) it.before else null) }
+            return library.id.takeIf { recursive && unfiltered }
         }
 
-        private suspend fun createPager(
+        private fun createPager(
             sortAndDirection: SortAndDirection,
             recursive: Boolean,
             filter: GetItemsFilter,
@@ -465,7 +553,6 @@ class CollectionFolderViewModel
                             GetItemsRequestHandler,
                             viewModelScope,
                             useSeriesForPrimary = useSeriesForPrimary,
-                            extras = getWanted(sortAndDirection, filter),
                             extrasReversed =
                                 sortAndDirection.sort == ItemSortBy.SORT_NAME &&
                                     sortAndDirection.direction == SortOrder.DESCENDING,
@@ -756,6 +843,8 @@ class CollectionFolderViewModel
 
         override fun isAdministrator(): Boolean = serverRepository.currentUserDto?.policy?.isAdministrator == true
     }
+
+private const val CACHE_KIND = "library"
 
 data class CollectionFolderState(
     val item: DataLoadingState<BaseItem?> = DataLoadingState.Loading,
@@ -1136,7 +1225,11 @@ fun CollectionFolderViewContent(
                         DataLoadingState.Loading,
                         DataLoadingState.Pending,
                         -> {
-                            LoadingPage(Modifier.fillMaxSize())
+                            if (state.viewOptions.type == ViewOptionsType.GRID) {
+                                PlaceholderGrid(state.viewOptions, Modifier.fillMaxSize())
+                            } else {
+                                LoadingPage(Modifier.fillMaxSize())
+                            }
                         }
 
                         is DataLoadingState.Success<List<BaseItem?>> -> {

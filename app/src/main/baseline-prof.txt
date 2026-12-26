@@ -1,0 +1,11 @@
+# Prepares the app's own code when the device is next idle after an update, rather than as it gets used.
+# Jetpack libraries mostly have their own, so only add those which don't.
+HSPLcom/github/damontecres/wholphin/**->**(**)**
+Lcom/github/damontecres/wholphin/**;
+HSPLandroidx/navigation3/**->**(**)**
+HSPLandroidx/tv/material3/**->**(**)**
+HSPLcoil3/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLorg/jellyfin/sdk/model/**->**(**)**

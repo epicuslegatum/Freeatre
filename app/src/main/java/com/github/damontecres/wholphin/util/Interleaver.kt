@@ -46,6 +46,14 @@ class Interleaver(
         total: Int,
     ): Int = server + countWhere { anchor(it, total) <= server }
 
+    /**
+     * The extra items which go after one of the server's
+     */
+    fun placedAfter(
+        server: Int,
+        total: Int,
+    ): Set<Int> = (0..<size).filter { anchor(it, total) > server }.mapTo(mutableSetOf(), ::original)
+
     private fun original(displayed: Int) = if (reversed) size - 1 - displayed else displayed
 
     private fun anchor(

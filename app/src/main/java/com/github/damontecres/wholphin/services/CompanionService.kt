@@ -38,6 +38,7 @@ class CompanionService
     constructor(
         @StandardOkHttpClient okHttpClient: OkHttpClient,
         private val serverRepository: ServerRepository,
+        private val pageCache: PageCache,
     ) {
         // Pages wait for this, so don't let it hold them up for long
         private val client =
@@ -56,9 +57,26 @@ class CompanionService
         suspend fun getComingSoon(): List<WantedItem> = getList("coming-soon")
 
         /**
-         * Get what isn't in a film or TV library yet
+         * Get what isn't in a film or TV library yet, or null if the companion can't say
          */
-        suspend fun getForLibrary(libraryId: UUID): List<WantedItem> = getList("library/${libraryId.toPath()}")
+        suspend fun getForLibrary(libraryId: UUID): List<WantedItem>? =
+            getListOrNull<WantedItem>("library/${libraryId.toPath()}")?.also { items ->
+                pageCache.key(CACHE_KIND, libraryId)?.let { pageCache.putText(it, json.encodeToString(items)) }
+            }
+
+        /**
+         * What [getForLibrary] returned last time, or null if there wasn't one
+         */
+        suspend fun getLastForLibrary(libraryId: UUID): List<WantedItem>? =
+            try {
+                pageCache
+                    .key(CACHE_KIND, libraryId)
+                    ?.let { pageCache.getText(it) }
+                    ?.let { json.decodeFromString(it) }
+            } catch (ex: IllegalArgumentException) {
+                Timber.w(ex, "Could not read saved wanted items")
+                null
+            }
 
         suspend fun getForSeries(seriesId: UUID): List<WantedSeason> = getList("show/${seriesId.toPath()}")
 
@@ -70,7 +88,11 @@ class CompanionService
         /**
          * Returns the new value like [isWantedShown]
          */
-        suspend fun setWantedShown(shown: Boolean): Boolean? = requestChoice(WantedChoice(shown)).also { cache.clear() }
+        suspend fun setWantedShown(shown: Boolean): Boolean? =
+            requestChoice(WantedChoice(shown)).also {
+                cache.clear()
+                pageCache.removeAll(CACHE_KIND)
+            }
 
         private suspend fun requestChoice(change: WantedChoice?): Boolean? =
             try {
@@ -112,8 +134,10 @@ class CompanionService
             return CompanionStatus.STOPPED
         }
 
-        private suspend inline fun <reified T> getList(path: String): List<T> {
-            if (avoidUntil?.hasNotPassedNow() == true) return emptyList()
+        private suspend inline fun <reified T> getList(path: String): List<T> = getListOrNull<T>(path).orEmpty()
+
+        private suspend inline fun <reified T> getListOrNull(path: String): List<T>? {
+            if (avoidUntil?.hasNotPassedNow() == true) return null
             val key = "${serverRepository.currentUser?.id}/$path"
             return try {
                 val cached = cache[key]?.takeIf { (expires, _) -> expires.hasNotPassedNow() }?.second
@@ -125,10 +149,10 @@ class CompanionService
                 // Don't make every page wait if it's off
                 Timber.w(ex, "Companion failed for %s", path)
                 avoidUntil = TimeSource.Monotonic.markNow() + AVOID_TIME
-                emptyList()
+                null
             } catch (ex: IllegalArgumentException) {
                 Timber.e(ex, "Unexpected companion response for %s", path)
-                emptyList()
+                null
             }
         }
 
@@ -170,6 +194,7 @@ class CompanionService
 
         companion object {
             const val PORT = 8765
+            private const val CACHE_KIND = "wanted"
             private val CACHE_TIME = 5.minutes
             private val AVOID_TIME = 1.minutes
         }

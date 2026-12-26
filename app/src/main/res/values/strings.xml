@@ -861,6 +861,7 @@
     <string name="frame_counter">Last 10 s of movement: %1$d%% late, worst %2$d ms, %3$d frames</string>
     <string name="frame_counter_waiting">Move around to measure</string>
     <string name="frame_counter_help">Press OK to show or hide the frame counter</string>
+    <string name="could_not_update">Couldn\'t update. This is from last time</string>
     <string name="cast">Cast</string>
     <string name="season_watched">%1$s, %2$d watched</string>
     <string name="season_all_watched">%1$s, all watched</string>

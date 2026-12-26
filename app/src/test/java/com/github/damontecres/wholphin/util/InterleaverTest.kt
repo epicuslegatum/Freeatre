@@ -38,6 +38,15 @@ class InterleaverTest {
     }
 
     @Test
+    fun `Finds what goes after one of the server's items`() {
+        // a01bc2d
+        assertEquals(setOf(1, 2, 3), Interleaver(listOf(0, 2, 2, 3)).placedAfter(1, 3))
+        assertEquals(setOf(3), Interleaver(listOf(0, 2, 2, 3)).placedAfter(2, 3))
+        // d0cb12a
+        assertEquals(setOf(0, 1, 2), Interleaver(listOf(0, 2, 2, 3), reversed = true).placedAfter(0, 3))
+    }
+
+    @Test
     fun `Positions include the extra items before`() {
         val interleaver = Interleaver(listOf(0, 2, 2, 3))
         // a01bc2d

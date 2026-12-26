@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilterOverride
 import com.github.damontecres.wholphin.services.DeletedItem
 import com.github.damontecres.wholphin.services.MediaManagementService
+import com.github.damontecres.wholphin.services.PageCache
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.successQueryResult
 import com.github.damontecres.wholphin.ui.successResponse
@@ -60,6 +61,7 @@ class CollectionFolderViewModelTest {
     private val mockServerRepository = mockk<ServerRepository>(relaxed = true)
     private val mockMediaManagementService = mockk<MediaManagementService>(relaxed = true)
     private val mockLibraryApi = mockk<LibraryApi>()
+    private val mockPageCache = mockk<PageCache>(relaxed = true) { every { key(any(), *anyVararg()) } returns null }
 
     private val artistsRequest = slot<GetArtistsRequest>()
     private val albumArtistsRequest = slot<GetAlbumArtistsRequest>()
@@ -132,6 +134,7 @@ class CollectionFolderViewModelTest {
         serverReportService = mockk(relaxed = true),
         filterOptionCache = mockk(relaxed = true),
         companionService = mockk(relaxed = true),
+        pageCache = mockPageCache,
         itemId = libraryId.toString(),
         initialSortAndDirection = sortAndDirection,
         recursive = true,

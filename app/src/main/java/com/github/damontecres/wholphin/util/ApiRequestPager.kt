@@ -1,5 +1,8 @@
 package com.github.damontecres.wholphin.util
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.DEFAULT_PAGE_SIZE
 import kotlinx.coroutines.CoroutineScope
@@ -62,11 +65,39 @@ class ApiRequestPager<T>(
     cacheSize: Long = 8,
     private val useSeriesForPrimary: Boolean = false,
     extras: List<ExtraItem> = emptyList(),
-    extrasReversed: Boolean = false,
+    private val extrasReversed: Boolean = false,
     private val onlyExtras: Boolean = false,
 ) : RequestPager<BaseItem>(scope, pageSize, cacheSize) {
-    private val extras = extras.sortedWith(compareBy(nullsLast()) { it.before })
-    private val interleaver = Interleaver(this.extras.map { it.before }, extrasReversed)
+    private class PlacedExtras(
+        unsorted: List<ExtraItem>,
+        reversed: Boolean,
+    ) {
+        val items = unsorted.sortedWith(compareBy(nullsLast()) { it.before })
+        val interleaver = Interleaver(items.map { it.before }, reversed)
+    }
+
+    private var placed by mutableStateOf(PlacedExtras(extras, extrasReversed))
+    private val extras get() = placed.items
+    private val interleaver get() = placed.interleaver
+
+    /**
+     * Change the extra items, without moving the focused one. Any new ones that would go before it are left out.
+     *
+     * @param focusedIndex a negative number if nothing is on screen yet
+     */
+    fun updateExtras(
+        extras: List<ExtraItem>,
+        focusedIndex: Int,
+    ) {
+        val all = PlacedExtras(extras, extrasReversed)
+        if (focusedIndex < 0) {
+            placed = all
+            return
+        }
+        val current = placed.items.mapTo(mutableSetOf()) { it.item.id }
+        val after = all.interleaver.placedAfter(interleaver.locate(focusedIndex, totalCount).server, totalCount)
+        placed = PlacedExtras(all.items.filterIndexed { index, extra -> index in after || extra.item.id in current }, extrasReversed)
+    }
 
     override val size: Int
         get() = if (totalCount < 0) totalCount else totalCount + extras.size
@@ -87,15 +118,17 @@ class ApiRequestPager<T>(
     fun exactPositionOfServerItem(serverIndex: Int): Int = interleaver.exactPosition(serverIndex, totalCount)
 
     override fun get(index: Int): BaseItem? {
-        if (extras.isEmpty() || index !in indices) return super.get(index)
-        val place = interleaver.locate(index, totalCount)
-        return if (place.extra != null) extras[place.extra].item else super.get(place.server)
+        val placed = placed
+        if (placed.items.isEmpty() || index !in indices) return super.get(index)
+        val place = placed.interleaver.locate(index, totalCount)
+        return if (place.extra != null) placed.items[place.extra].item else super.get(place.server)
     }
 
     override suspend fun getBlocking(index: Int): BaseItem? {
-        if (extras.isEmpty() || index !in indices) return super.getBlocking(index)
-        val place = interleaver.locate(index, totalCount)
-        return if (place.extra != null) extras[place.extra].item else super.getBlocking(place.server)
+        val placed = placed
+        if (placed.items.isEmpty() || index !in indices) return super.getBlocking(index)
+        val place = placed.interleaver.locate(index, totalCount)
+        return if (place.extra != null) placed.items[place.extra].item else super.getBlocking(place.server)
     }
 
     override suspend fun init(initialPosition: Int): ApiRequestPager<T> = super.init(initialPosition) as ApiRequestPager<T>

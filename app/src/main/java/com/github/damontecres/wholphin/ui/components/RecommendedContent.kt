@@ -17,10 +17,13 @@ import com.github.damontecres.wholphin.data.model.HomeRowViewOptions
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CachedPage
+import com.github.damontecres.wholphin.services.CachedRow
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.PageCache
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.SuggestionService
 import com.github.damontecres.wholphin.services.SuggestionsResource
@@ -58,6 +61,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import timber.log.Timber
@@ -77,6 +81,7 @@ class RecommendedViewModel
         private val backdropService: BackdropService,
         private val mediaManagementService: MediaManagementService,
         private val suggestionService: SuggestionService,
+        private val pageCache: PageCache,
         val serverReportService: ServerReportService,
         @Assisted private val parentId: UUID,
         @Assisted private val suggestionsType: BaseItemKind,
@@ -102,11 +107,22 @@ class RecommendedViewModel
                     userPreferencesService.flow
                         .first()
                         .appPreferences.homePagePreferences.maxItemsPerRow
+                // Start with last time's, then replace each as it's ready
+                val key = pageCache.key("recommended", parentId, suggestionsType)
+                val saved = key?.let { pageCache.getPage(it) }?.rows?.takeIf { it.size == recommendedRows.size }
+                val savedRows =
+                    recommendedRows.mapIndexed { index, row ->
+                        val title = ResStringProvider(row.title)
+                        saved?.get(index)?.let { savedRow ->
+                            HomeRowLoadingState.Success(title, savedRow.items.map { BaseItem(it, true) }, viewOptions)
+                        } ?: HomeRowLoadingState.Loading(title)
+                    }
+                val hasSaved = saved?.any { it.items.isNotEmpty() } == true
                 _state.update {
                     it.copy(
-                        loading = LoadingState.Loading,
+                        loading = if (hasSaved) LoadingState.Success else LoadingState.Loading,
                         rows =
-                            recommendedRows.map { HomeRowLoadingState.Loading(ResStringProvider(it.title)) } +
+                            savedRows +
                                 listOf(HomeRowLoadingState.Loading(ResStringProvider(R.string.suggestions))),
                     )
                 }
@@ -125,6 +141,8 @@ class RecommendedViewModel
                                     )
                                 } catch (ex: Exception) {
                                     Timber.e(ex, "Exception fetching %s", title)
+                                    // What was saved is more useful than an error
+                                    if (ex !is InvalidStatusException && savedRows[index] is HomeRowLoadingState.Success) return@launchIO
                                     HomeRowLoadingState.Error(title, null, ex)
                                 }
                             _state.update {
@@ -145,6 +163,14 @@ class RecommendedViewModel
                         // Report loading success once the first non-empty row is ready
                         _state.update { it.copy(loading = LoadingState.Success) }
                     }
+                }
+                if (key != null) {
+                    val rows =
+                        state.value.rows.take(recommendedRows.size).map { row ->
+                            val items = (row as? HomeRowLoadingState.Success)?.items.orEmpty()
+                            CachedRow(items.take(SAVED_PER_ROW).mapNotNull { it?.data })
+                        }
+                    pageCache.putPage(key, CachedPage(rows))
                 }
             }
         }
@@ -333,6 +359,8 @@ class RecommendedViewModel
         fun playMusic(item: BaseItem) = playMusic(api, musicService, item)
     }
 
+private const val SAVED_PER_ROW = 12
+
 data class RecommendedState(
     val loading: LoadingState = LoadingState.Pending,
     val rows: List<HomeRowLoadingState> = emptyList(),
@@ -368,7 +396,7 @@ fun RecommendedContent(
         LoadingState.Loading,
         LoadingState.Pending,
         -> {
-            LoadingPage(modifier)
+            PlaceholderRows(HomeRowViewOptions(), modifier)
         }
 
         LoadingState.Success -> {
