@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.detail.series
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
@@ -49,6 +52,7 @@ import com.github.damontecres.wholphin.ui.formatSeasonNumber
 import com.github.damontecres.wholphin.ui.roundMinutes
 import com.github.damontecres.wholphin.ui.seasonEpisodePadded
 import com.github.damontecres.wholphin.ui.timeRemaining
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import org.jellyfin.sdk.model.extensions.ticks
 
@@ -154,7 +158,15 @@ fun SeriesPageHeader(
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = buttonsModifier.padding(top = 6.dp),
+            modifier =
+                buttonsModifier
+                    .padding(top = 6.dp)
+                    .focusProperties {
+                        onEnter = {
+                            // Rather than whichever is closest
+                            if (requestedFocusDirection == FocusDirection.Up) playFocusRequester.tryRequestFocus()
+                        }
+                    }.focusGroup(),
         ) {
             val remaining =
                 episode
