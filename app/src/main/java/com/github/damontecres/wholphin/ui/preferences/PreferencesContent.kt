@@ -65,6 +65,7 @@ import com.github.damontecres.wholphin.preferences.lazyListWrapScrolling
 import com.github.damontecres.wholphin.preferences.screensaverPreferences
 import com.github.damontecres.wholphin.preferences.updatePlaybackOverrides
 import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
+import com.github.damontecres.wholphin.services.CompanionStatus
 import com.github.damontecres.wholphin.services.Release
 import com.github.damontecres.wholphin.services.SeerrConnectionStatus
 import com.github.damontecres.wholphin.services.UpdateChecker
@@ -414,6 +415,27 @@ fun PreferencesContent(
                                         },
                                         modifier = focusModifier,
                                         summary = summary,
+                                        onLongClick = {},
+                                        interactionSource = interactionSource,
+                                    )
+                                }
+
+                                AppPreference.RestartCompanion -> {
+                                    val status by viewModel.companionStatus.collectAsState()
+                                    LaunchedEffect(Unit) { viewModel.checkCompanion() }
+                                    ClickPreference(
+                                        title = stringResource(pref.title),
+                                        onClick = viewModel::restartCompanion,
+                                        modifier = focusModifier,
+                                        summary =
+                                            stringResource(
+                                                when (status) {
+                                                    null -> R.string.companion_waiting
+                                                    CompanionStatus.RUNNING -> R.string.companion_running
+                                                    CompanionStatus.STOPPED -> R.string.companion_stopped
+                                                    CompanionStatus.UNREACHABLE -> R.string.companion_unreachable
+                                                },
+                                            ),
                                         onLongClick = {},
                                         interactionSource = interactionSource,
                                     )

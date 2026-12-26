@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -125,7 +126,10 @@ fun BannerCard(
                     contentDescription = null,
                     contentScale = imageContentScale,
                     onError = remember { { imageError = true } },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .alpha(if (item?.wanted != null) WANTED_ALPHA else 1f),
                 )
             } else {
                 Text(
@@ -236,6 +240,7 @@ fun BannerCard(
                     val enabled = prefs.watchProgress.contains(cardImageType)
                     enabled && playPercent > 0 && playPercent < 100
                 }
+            item?.wanted?.let { WantedTag(it, Modifier.align(Alignment.BottomStart)) }
             if (showProgress) {
                 PlayedPercentBar(
                     percent = playPercent,

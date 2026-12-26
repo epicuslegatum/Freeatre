@@ -807,6 +807,13 @@ sealed interface AppPreference<Pref, T> {
                 setter = { prefs, _ -> prefs },
             )
 
+        val RestartCompanion =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.companion_restart,
+                getter = { },
+                setter = { prefs, _ -> prefs },
+            )
+
         val UserPinnedNavDrawerItems =
             AppClickablePreference<AppPreferences>(
                 title = R.string.nav_drawer_pins,
@@ -1280,6 +1287,7 @@ val basicPreferences =
                     if (BuildConfig.DISCOVER_ENABLED) {
                         add(AppPreference.SeerrIntegration)
                     }
+                    add(AppPreference.RestartCompanion)
                     add(AppPreference.AdvancedSettings)
                 },
         ),

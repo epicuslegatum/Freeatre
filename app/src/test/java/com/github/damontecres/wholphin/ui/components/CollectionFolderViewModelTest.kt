@@ -131,6 +131,7 @@ class CollectionFolderViewModelTest {
         streamChoiceService = mockk(relaxed = true),
         serverReportService = mockk(relaxed = true),
         filterOptionCache = mockk(relaxed = true),
+        companionService = mockk(relaxed = true),
         itemId = libraryId.toString(),
         initialSortAndDirection = sortAndDirection,
         recursive = true,

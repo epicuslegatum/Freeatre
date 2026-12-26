@@ -71,7 +71,7 @@ abstract class RequestPager<T>(
 
     override suspend fun indexOfBlocking(predicate: Predicate<T?>): Int {
         init(0)
-        for (i in 0 until totalCount) {
+        for (i in 0 until size) {
             val currentItem = getBlocking(i)
             if (currentItem != null && predicate.test(currentItem)) {
                 return i

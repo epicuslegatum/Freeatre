@@ -63,6 +63,17 @@ sealed interface HomeRowConfig {
     }
 
     /**
+     * What Sonarr & Radarr are waiting for, soonest first
+     */
+    @Serializable
+    @SerialName("ComingSoon")
+    data class ComingSoon(
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): ComingSoon = this.copy(viewOptions = viewOptions)
+    }
+
+    /**
      * Media recently added to a library
      */
     @Serializable

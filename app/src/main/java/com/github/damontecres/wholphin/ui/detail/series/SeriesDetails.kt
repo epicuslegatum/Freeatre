@@ -200,6 +200,10 @@ fun SeriesDetails(
                     )
                 },
                 onLongClickItem = { index, season ->
+                    if (season.wanted != null) {
+                        viewModel.navigateTo(season.destination())
+                        return@SeriesDetailsContent
+                    }
                     showContextMenu =
                         ContextMenu.ForBaseItem(
                             fromLongClick = true,

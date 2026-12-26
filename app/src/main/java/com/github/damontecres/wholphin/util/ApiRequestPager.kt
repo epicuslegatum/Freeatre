@@ -38,7 +38,20 @@ import timber.log.Timber
 import java.util.UUID
 
 /**
+ * An item to show among those from the server, see [Interleaver]
+ */
+data class ExtraItem(
+    val item: BaseItem,
+    val before: Int?,
+)
+
+/**
  * A [RequestPager] for Jellyfin server queries
+ *
+ * @param extras items to add among the server's. Every index given to or returned from this class
+ * counts them, so callers don't need to know.
+ * @param extrasReversed whether the server's items are in the opposite order to the one [extras] are placed by
+ * @param onlyExtras don't ask the server for anything
  */
 class ApiRequestPager<T>(
     val api: ApiClient,
@@ -48,13 +61,50 @@ class ApiRequestPager<T>(
     pageSize: Int = DEFAULT_PAGE_SIZE,
     cacheSize: Long = 8,
     private val useSeriesForPrimary: Boolean = false,
+    extras: List<ExtraItem> = emptyList(),
+    extrasReversed: Boolean = false,
+    private val onlyExtras: Boolean = false,
 ) : RequestPager<BaseItem>(scope, pageSize, cacheSize) {
+    private val extras = extras.sortedWith(compareBy(nullsLast()) { it.before })
+    private val interleaver = Interleaver(this.extras.map { it.before }, extrasReversed)
+
+    override val size: Int
+        get() = if (totalCount < 0) totalCount else totalCount + extras.size
+
+    /**
+     * How many of the items are from the server
+     */
+    val serverSize: Int get() = totalCount
+
+    /**
+     * The position to jump to for one of the server's items, including any extra items directly before it
+     */
+    fun positionOfServerItem(serverIndex: Int): Int = interleaver.position(serverIndex, totalCount)
+
+    /**
+     * The position of exactly one of the server's items
+     */
+    fun exactPositionOfServerItem(serverIndex: Int): Int = interleaver.exactPosition(serverIndex, totalCount)
+
+    override fun get(index: Int): BaseItem? {
+        if (extras.isEmpty() || index !in indices) return super.get(index)
+        val place = interleaver.locate(index, totalCount)
+        return if (place.extra != null) extras[place.extra].item else super.get(place.server)
+    }
+
+    override suspend fun getBlocking(index: Int): BaseItem? {
+        if (extras.isEmpty() || index !in indices) return super.getBlocking(index)
+        val place = interleaver.locate(index, totalCount)
+        return if (place.extra != null) extras[place.extra].item else super.getBlocking(place.server)
+    }
+
     override suspend fun init(initialPosition: Int): ApiRequestPager<T> = super.init(initialPosition) as ApiRequestPager<T>
 
     override suspend fun fetchPage(
         pageNumber: Int,
         includeTotalCount: Boolean,
     ): QueryResult<BaseItem> {
+        if (onlyExtras) return QueryResult(emptyList(), 0)
         val newRequest =
             requestHandler.prepare(
                 request,
@@ -72,6 +122,8 @@ class ApiRequestPager<T>(
         position: Int,
         itemId: UUID,
     ) {
+        val place = interleaver.locate(position, totalCount)
+        if (place.extra != null) return
         mutex.withLock {
             val item =
                 api.libraryApi.getItem(itemId).content.let {
@@ -81,13 +133,13 @@ class ApiRequestPager<T>(
                         useSeriesForPrimary,
                     )
                 }
-            val pageNumber = position / pageSize
-            val index = position - pageNumber * pageSize
+            val pageNumber = place.server / pageSize
+            val index = place.server - pageNumber * pageSize
             val page = cachedPages.getIfPresent(pageNumber)
             if (page != null && index in page.indices) {
                 page[index] = item
                 cachedPages.put(pageNumber, page)
-                items = ItemList(size, pageSize, cachedPages.asMap())
+                items = ItemList(totalCount, pageSize, cachedPages.asMap())
             }
         }
     }
@@ -96,7 +148,13 @@ class ApiRequestPager<T>(
      * Dumps the cache for all the pages at or after the given position and fetches a new page
      */
     suspend fun refreshPagesAfter(position: Int) {
-        val pageNumber = position / pageSize
+        val serverPosition =
+            if (extras.isEmpty()) {
+                position
+            } else {
+                interleaver.locate(position, totalCount).server.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+            }
+        val pageNumber = serverPosition / pageSize
         cachedPages.asMap().apply {
             keys.forEach { pageKey ->
                 if (pageKey >= pageNumber) {
@@ -105,7 +163,7 @@ class ApiRequestPager<T>(
                 }
             }
         }
-        fetchPageBlocking(position, true)
+        fetchPageBlocking(serverPosition, true)
     }
 }
 

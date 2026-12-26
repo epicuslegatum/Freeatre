@@ -43,7 +43,7 @@ fun FocusedEpisodeHeader(
             )
         }
 
-        if (dto != null) {
+        if (dto != null && ep.wanted == null) {
             VideoStreamDetails(
                 chosenStreams = chosenStreams,
                 numberOfVersions = dto.mediaSourceCount ?: 0,

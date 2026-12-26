@@ -344,7 +344,7 @@ class HomeViewModel
                     BaseItemKind.SERIES,
                     BaseItemKind.MOVIE,
                     BaseItemKind.BOX_SET,
-                    -> item.id
+                    -> item.id.takeIf { item.wanted == null }
 
                     else -> null
                 }

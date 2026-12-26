@@ -274,6 +274,14 @@ class HomeSettingsViewModel
                             )
                         }
 
+                        MetaRowType.COMING_SOON -> {
+                            HomeRowConfigDisplay(
+                                id = id,
+                                title = ResStringProvider(R.string.coming_soon),
+                                config = HomeRowConfig.ComingSoon(),
+                            )
+                        }
+
                         MetaRowType.FAVORITES,
                         MetaRowType.COLLECTION,
                         MetaRowType.PLAYLIST,
@@ -771,6 +779,10 @@ class HomeSettingsViewModel
                                     val collectionType = getCollectionType(it.config.parentId)
                                     val viewOptions = preset.getByCollectionType(collectionType)
                                     it.config.updateViewOptions(viewOptions)
+                                }
+
+                                is HomeRowConfig.ComingSoon -> {
+                                    it.config.updateViewOptions(preset.tvLibrary)
                                 }
 
                                 is HomeRowConfig.Recordings -> {

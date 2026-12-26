@@ -47,6 +47,8 @@ data class BaseItem(
     val useSeriesForPrimary: Boolean = false,
     val imageUrlOverride: String? = null,
     val destinationOverride: Destination? = null,
+    /** Set if the item isn't in Jellyfin yet */
+    val wanted: WantedItem? = null,
 ) : CardGridItem {
     val id get() = data.id
 
@@ -276,7 +278,12 @@ data class BaseItem(
     /**
      * Where to go to play this item, which is the whole list if it's part of a watch order
      */
-    fun playbackDestination(): Destination = (destinationOverride as? Destination.PlaybackList) ?: Destination.Playback(this)
+    fun playbackDestination(): Destination =
+        when {
+            wanted != null -> destination()
+            destinationOverride is Destination.PlaybackList -> destinationOverride
+            else -> Destination.Playback(this)
+        }
 
     /**
      * Convert this [BaseItem] into a [Destination] to navigate to its page in the app

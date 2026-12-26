@@ -5,6 +5,7 @@ import com.github.damontecres.wholphin.data.model.CollectionFolderFilter
 import com.github.damontecres.wholphin.data.model.GetItemsFilter
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.BlockingList
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
@@ -22,7 +23,14 @@ suspend fun goToRandom(
     recursive: Boolean,
     list: BlockingList<BaseItem?>,
 ) {
-    val randomIndex = Random.nextInt(list.size)
+    // Only pick from what's really in the library
+    val randomIndex =
+        if (list is ApiRequestPager<*>) {
+            if (list.serverSize <= 0) return
+            list.exactPositionOfServerItem(Random.nextInt(list.serverSize))
+        } else {
+            Random.nextInt(list.size)
+        }
     val random = list.getBlocking(randomIndex)
 
     Timber.d("Got random item #%s: %s", randomIndex, random?.id)

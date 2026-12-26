@@ -312,7 +312,7 @@ fun SeriesOverviewContent(
 //                    }
                 }
 
-                focusedEpisode?.let { ep ->
+                focusedEpisode?.takeIf { it.wanted == null }?.let { ep ->
                     FocusedEpisodeFooter(
                         preferences = preferences,
                         ep = ep,

@@ -160,6 +160,7 @@ fun HomeSettingsPage(
                                             MetaRowType.CONTINUE_WATCHING,
                                             MetaRowType.NEXT_UP,
                                             MetaRowType.COMBINED_CONTINUE_WATCHING,
+                                            MetaRowType.COMING_SOON,
                                             -> {
                                                 addRow { viewModel.addRow(it) }
                                             }
@@ -216,6 +217,7 @@ fun HomeSettingsPage(
                                         when (row.config) {
                                             is HomeRowConfig.ContinueWatching,
                                             is HomeRowConfig.ContinueWatchingCombined,
+                                            is HomeRowConfig.ComingSoon,
                                             -> Options.OPTIONS_EPISODES
 
                                             is HomeRowConfig.Genres -> Options.GENRE_OPTIONS

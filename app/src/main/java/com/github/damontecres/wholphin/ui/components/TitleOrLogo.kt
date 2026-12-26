@@ -100,7 +100,7 @@ fun rememberLogoUrl(item: BaseItem?): String? {
                 imageType = ImageType.LOGO,
                 tag = item.data.parentLogoImageTag.takeIf { item.data.parentLogoItemId == item.data.seriesId },
             )
-        } else if (ImageType.LOGO in item?.data?.imageTags.orEmpty()) {
+        } else if (item?.wanted != null || ImageType.LOGO in item?.data?.imageTags.orEmpty()) {
             imageUrlService.getItemImageUrl(item, ImageType.LOGO)
         } else {
             null

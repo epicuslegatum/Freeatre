@@ -318,7 +318,13 @@ class HomeSettingsService
                         config = HomeRowConfig.ContinueWatchingCombined(),
                     ),
                 )
-            val rowConfig = continueWatchingRow + includedIds
+            val comingSoonRow =
+                HomeRowConfigDisplay(
+                    id = includedIds.size + 2,
+                    title = ResStringProvider(R.string.coming_soon),
+                    config = HomeRowConfig.ComingSoon(),
+                )
+            val rowConfig = continueWatchingRow + includedIds + comingSoonRow
             return HomePageResolvedSettings(userId, HomePageSettingsSource.DEFAULT, rowConfig)
         }
 
@@ -534,6 +540,14 @@ class HomeSettingsService
                             ResStringProvider(formatTypeName(config.kind)),
                         )
                     HomeRowConfigDisplay(id, name, config)
+                }
+
+                is HomeRowConfig.ComingSoon -> {
+                    HomeRowConfigDisplay(
+                        id = id,
+                        title = ResStringProvider(R.string.coming_soon),
+                        config,
+                    )
                 }
 
                 is HomeRowConfig.Recordings -> {

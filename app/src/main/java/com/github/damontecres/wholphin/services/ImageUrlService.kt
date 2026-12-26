@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.services
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.WantedItem
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.model.UUID
@@ -199,7 +200,9 @@ class ImageUrlService
             fillHeight: Int? = null,
             useSeriesForPrimary: Boolean? = null,
         ): String? =
-            if (item != null) {
+            if (item?.wanted != null) {
+                getWantedImageUrl(item, item.wanted, imageType, useSeriesForPrimary ?: item.useSeriesForPrimary)
+            } else if (item != null) {
                 getItemImageUrl(
                     itemId = item.id,
                     itemType = item.type,
@@ -221,6 +224,28 @@ class ImageUrlService
             } else {
                 null
             }
+
+        /**
+         * Jellyfin only has images for the show, if it has any of it, so use Sonarr's & Radarr's
+         */
+        private fun getWantedImageUrl(
+            item: BaseItem,
+            wanted: WantedItem,
+            imageType: ImageType,
+            useSeriesForPrimary: Boolean,
+        ): String? {
+            val seriesId = item.data.seriesId
+            return when (imageType) {
+                ImageType.LOGO -> seriesId?.let { getItemImageUrl(itemId = it, imageType = imageType) }
+
+                ImageType.BACKDROP -> wanted.backdrop ?: seriesId?.let { getItemImageUrl(itemId = it, imageType = imageType) }
+
+                ImageType.THUMB -> wanted.backdrop ?: wanted.poster
+
+                // Episodes are usually wide, unless they're standing in for their series
+                else -> wanted.poster.takeIf { item.type != BaseItemKind.EPISODE || useSeriesForPrimary } ?: wanted.backdrop
+            }
+        }
 
         fun getItemImageUrl(
             itemId: UUID,

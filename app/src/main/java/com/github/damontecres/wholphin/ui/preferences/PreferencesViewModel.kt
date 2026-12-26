@@ -19,6 +19,8 @@ import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.resetSubtitles
 import com.github.damontecres.wholphin.preferences.updateSubtitlePreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CompanionService
+import com.github.damontecres.wholphin.services.CompanionStatus
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.Release
@@ -36,6 +38,7 @@ import com.github.damontecres.wholphin.util.profile.AvcLevel
 import com.github.damontecres.wholphin.util.profile.HevcLevel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +64,25 @@ class PreferencesViewModel
         private val updateChecker: UpdateChecker,
         private val serverReportService: ServerReportService,
         private val deviceProfileService: DeviceProfileService,
+        private val companionService: CompanionService,
     ) : ViewModel() {
+        /** Null while waiting for it */
+        val companionStatus = MutableStateFlow<CompanionStatus?>(null)
+
+        private var companionJob: Job? = null
+
+        fun checkCompanion() {
+            if (companionJob?.isActive == true) return
+            companionJob = viewModelScope.launchIO { companionStatus.value = companionService.getStatus() }
+        }
+
+        fun restartCompanion() {
+            // Pressing it again while waiting does nothing
+            if (companionJob?.isActive == true) return
+            companionStatus.value = null
+            companionJob = viewModelScope.launchIO { companionStatus.value = companionService.restart() }
+        }
+
         val currentUser =
             serverRepository.currentUserFlow.stateIn(
                 viewModelScope,

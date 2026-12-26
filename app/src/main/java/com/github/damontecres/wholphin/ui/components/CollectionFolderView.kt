@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.data.model.LibraryDisplayInfo
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CompanionService
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.FilterOptionCache
 import com.github.damontecres.wholphin.services.MediaManagementService
@@ -73,6 +74,7 @@ import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.damontecres.wholphin.util.BlockingList
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.ExtraItem
 import com.github.damontecres.wholphin.util.GetAlbumArtistsHandler
 import com.github.damontecres.wholphin.util.GetArtistsHandler
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
@@ -129,6 +131,7 @@ class CollectionFolderViewModel
         val streamChoiceService: StreamChoiceService,
         val serverReportService: ServerReportService,
         private val filterOptionCache: FilterOptionCache,
+        private val companionService: CompanionService,
         @Assisted val itemId: String,
         @Assisted initialSortAndDirection: SortAndDirection?,
         @Assisted("recursive") private val recursive: Boolean,
@@ -417,7 +420,31 @@ class CollectionFolderViewModel
             }
         }
 
-        private fun createPager(
+        /**
+         * Get what the library doesn't have yet. Filters can't be applied to these, so any hide them.
+         */
+        private suspend fun getWanted(
+            sortAndDirection: SortAndDirection,
+            filter: GetItemsFilter,
+        ): List<ExtraItem> {
+            val library = state.value.item.successValue ?: return emptyList()
+            val type =
+                when (library.data.collectionType) {
+                    CollectionType.TVSHOWS -> BaseItemKind.SERIES
+                    CollectionType.MOVIES -> BaseItemKind.MOVIE
+                    else -> return emptyList()
+                }
+            val unfiltered =
+                filter.copy(includeItemTypes = null) == GetItemsFilter() &&
+                    (filter.includeItemTypes == listOf(type) || (filter.includeItemTypes == null && type == BaseItemKind.MOVIE))
+            if (!recursive || !unfiltered) return emptyList()
+            val byName = sortAndDirection.sort == ItemSortBy.SORT_NAME
+            return companionService
+                .getForLibrary(library.id)
+                .map { ExtraItem(it.toBaseItem(), if (byName) it.before else null) }
+        }
+
+        private suspend fun createPager(
             sortAndDirection: SortAndDirection,
             recursive: Boolean,
             filter: GetItemsFilter,
@@ -438,6 +465,10 @@ class CollectionFolderViewModel
                             GetItemsRequestHandler,
                             viewModelScope,
                             useSeriesForPrimary = useSeriesForPrimary,
+                            extras = getWanted(sortAndDirection, filter),
+                            extrasReversed =
+                                sortAndDirection.sort == ItemSortBy.SORT_NAME &&
+                                    sortAndDirection.direction == SortOrder.DESCENDING,
                         )
                     newPager
                 }
@@ -641,7 +672,9 @@ class CollectionFolderViewModel
                     }
                 before?.let { count ->
                     currentState.items.successValue?.let { items ->
-                        currentState.sortAndDirection.letterPosition(count, items.size)
+                        val pager = items as? ApiRequestPager<*>
+                        val position = currentState.sortAndDirection.letterPosition(count, pager?.serverSize ?: items.size)
+                        pager?.positionOfServerItem(position) ?: position
                     }
                 }
             }
@@ -973,7 +1006,10 @@ fun CollectionFolderViewContent(
                 },
                 onLongClickItem = { index, item ->
                     position = index
-                    if (actions.onLongClickItem != null) {
+                    if (item.wanted != null) {
+                        // None of the usual actions apply
+                        viewActions.navigateTo(item.destination())
+                    } else if (actions.onLongClickItem != null) {
                         actions.onLongClickItem.invoke(index, item)
                     } else {
                         contextMenu.showContextMenu(index, item)
@@ -1009,7 +1045,9 @@ fun CollectionFolderViewContent(
                 onClickPlayRemoteButton =
                     actions.onClickPlayRemoteButton ?: { index, item ->
                         val destination =
-                            if (item.type == BaseItemKind.PHOTO_ALBUM) {
+                            if (item.wanted != null) {
+                                item.destination()
+                            } else if (item.type == BaseItemKind.PHOTO_ALBUM) {
                                 Destination.Slideshow(
                                     parentId = item.id,
                                     index = index,

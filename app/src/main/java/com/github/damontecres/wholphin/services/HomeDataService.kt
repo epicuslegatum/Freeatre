@@ -78,6 +78,7 @@ class HomeDataService
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
         private val suggestionService: SuggestionService,
+        private val companionService: CompanionService,
     ) {
         /**
          * Fetch the data from the server for a given [HomeRowConfig]
@@ -465,6 +466,15 @@ class HomeDataService
                             showViewMore = it.size >= limit,
                         )
                     }
+                }
+
+                is HomeRowConfig.ComingSoon -> {
+                    Success(
+                        ResStringProvider(R.string.coming_soon),
+                        companionService.getComingSoon().map { it.toBaseItem(row.viewOptions.useSeries) },
+                        viewOptions = row.viewOptions,
+                        rowType = row,
+                    )
                 }
 
                 is HomeRowConfig.Recordings -> {

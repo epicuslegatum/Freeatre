@@ -144,7 +144,7 @@ fun SeriesOverview(
                 ?.episodes
                 ?.getOrNull(position.episodeRowIndex)
 
-        focusedEpisode?.let {
+        focusedEpisode?.takeIf { it.wanted == null }?.let {
             viewModel.lookUpChosenTracks(it.id, it)
             viewModel.lookupPeopleInEpisode(it)
         }
@@ -215,6 +215,10 @@ fun SeriesOverview(
                 },
                 onClick = {
                     rowFocused = EPISODE_ROW
+                    if (it.wanted != null) {
+                        viewModel.navigateTo(it.destination())
+                        return@SeriesOverviewContent
+                    }
                     val resumePosition =
                         it.data.userData
                             ?.playbackPositionTicks
@@ -227,6 +231,11 @@ fun SeriesOverview(
                     )
                 },
                 onLongClick = { ep ->
+                    if (ep.wanted != null) {
+                        rowFocused = EPISODE_ROW
+                        viewModel.navigateTo(ep.destination())
+                        return@SeriesOverviewContent
+                    }
                     showContextMenu =
                         ContextMenu.ForBaseItem(
                             fromLongClick = true,

@@ -1,0 +1,166 @@
+package com.github.damontecres.wholphin.services
+
+import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.model.WantedItem
+import com.github.damontecres.wholphin.data.model.WantedSeason
+import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
+import com.github.damontecres.wholphin.ui.toServerString
+import com.github.damontecres.wholphin.util.WholphinDispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import timber.log.Timber
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/**
+ * Talks to the Freeatre companion, which runs on the same computer as Jellyfin
+ *
+ * Everything still works without it, so errors just mean having nothing to add.
+ */
+@Singleton
+class CompanionService
+    @Inject
+    constructor(
+        @StandardOkHttpClient okHttpClient: OkHttpClient,
+        private val serverRepository: ServerRepository,
+    ) {
+        // Pages wait for this, so don't let it hold them up for long
+        private val client =
+            okHttpClient
+                .newBuilder()
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .callTimeout(6, TimeUnit.SECONDS)
+                .build()
+
+        private val json = Json { ignoreUnknownKeys = true }
+        private val cache = ConcurrentHashMap<String, Pair<TimeSource.Monotonic.ValueTimeMark, String>>()
+
+        @Volatile
+        private var avoidUntil: TimeSource.Monotonic.ValueTimeMark? = null
+
+        suspend fun getComingSoon(): List<WantedItem> = getList("coming-soon")
+
+        /**
+         * Get what isn't in a film or TV library yet
+         */
+        suspend fun getForLibrary(libraryId: UUID): List<WantedItem> = getList("library/${libraryId.toPath()}")
+
+        suspend fun getForSeries(seriesId: UUID): List<WantedSeason> = getList("show/${seriesId.toPath()}")
+
+        suspend fun getStatus(): CompanionStatus =
+            try {
+                val status = json.decodeFromString<StatusResponse>(request("control/status"))
+                if (status.running) CompanionStatus.RUNNING else CompanionStatus.STOPPED
+            } catch (ex: IOException) {
+                Timber.w(ex, "Could not get companion status")
+                CompanionStatus.UNREACHABLE
+            }
+
+        /**
+         * Restart the companion and wait for it to come back
+         */
+        suspend fun restart(): CompanionStatus {
+            try {
+                request("control/restart", post = true)
+            } catch (ex: IOException) {
+                Timber.w(ex, "Could not restart companion")
+                return getStatus()
+            }
+            cache.clear()
+            repeat(10) {
+                delay(2.seconds)
+                if (getStatus() == CompanionStatus.RUNNING) {
+                    avoidUntil = null
+                    return CompanionStatus.RUNNING
+                }
+            }
+            return CompanionStatus.STOPPED
+        }
+
+        private suspend inline fun <reified T> getList(path: String): List<T> {
+            if (avoidUntil?.hasNotPassedNow() == true) return emptyList()
+            val key = "${serverRepository.currentUser?.id}/$path"
+            return try {
+                val cached = cache[key]?.takeIf { (expires, _) -> expires.hasNotPassedNow() }?.second
+                val response = cached ?: request("api/wanted/$path")
+                json.decodeFromString<List<T>>(response).also {
+                    if (cached == null) cache[key] = (TimeSource.Monotonic.markNow() + CACHE_TIME) to response
+                }
+            } catch (ex: IOException) {
+                // Don't make every page wait if it's off
+                Timber.w(ex, "Companion failed for %s", path)
+                avoidUntil = TimeSource.Monotonic.markNow() + AVOID_TIME
+                emptyList()
+            } catch (ex: IllegalArgumentException) {
+                Timber.e(ex, "Unexpected companion response for %s", path)
+                emptyList()
+            }
+        }
+
+        private suspend fun request(
+            path: String,
+            post: Boolean = false,
+        ): String =
+            withContext(WholphinDispatchers.IO) {
+                val url = getUrl(path) ?: throw IOException("No server")
+                val user = serverRepository.currentUser
+                val token = user?.accessToken?.decrypted ?: throw IOException("Not signed in")
+                val request =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .header("X-Freeatre-Token", token)
+                        .header("X-Freeatre-User", user.id.toServerString())
+                        .apply { if (post) post("{}".toRequestBody("application/json".toMediaType())) }
+                        .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Companion returned ${response.code}")
+                    response.body.string()
+                }
+            }
+
+        private fun getUrl(path: String): HttpUrl? =
+            serverRepository.currentServer?.url?.toHttpUrlOrNull()?.let { server ->
+                HttpUrl
+                    .Builder()
+                    .scheme("http")
+                    .host(server.host)
+                    .port(PORT)
+                    .addPathSegments(path)
+                    .build()
+            }
+
+        private fun UUID.toPath() = toString().replace("-", "")
+
+        companion object {
+            const val PORT = 8765
+            private val CACHE_TIME = 5.minutes
+            private val AVOID_TIME = 1.minutes
+        }
+    }
+
+enum class CompanionStatus {
+    RUNNING,
+    STOPPED,
+    UNREACHABLE,
+}
+
+@Serializable
+private data class StatusResponse(
+    val running: Boolean,
+)

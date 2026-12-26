@@ -145,8 +145,12 @@ fun HomePage(
                 }
             val onLongClickItem =
                 remember {
-                    { clickedPosition: RowColumn, item: BaseItem ->
+                    longClick@{ clickedPosition: RowColumn, item: BaseItem ->
                         position = clickedPosition
+                        if (item.wanted != null) {
+                            viewModel.navigateTo(item.destination())
+                            return@longClick
+                        }
                         val row =
                             (homeRows.getOrNull(clickedPosition.row) as? HomeRowLoadingState.Success)
                         val canRemoveContinueWatching =

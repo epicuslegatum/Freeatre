@@ -27,6 +27,7 @@ import com.github.damontecres.wholphin.ui.detail.FavoritesPage
 import com.github.damontecres.wholphin.ui.detail.HomeRowGrid
 import com.github.damontecres.wholphin.ui.detail.PersonPage
 import com.github.damontecres.wholphin.ui.detail.PlaylistDetails
+import com.github.damontecres.wholphin.ui.detail.WantedPage
 import com.github.damontecres.wholphin.ui.detail.collection.CollectionDetails
 import com.github.damontecres.wholphin.ui.detail.discover.DiscoverMovieDetails
 import com.github.damontecres.wholphin.ui.detail.discover.DiscoverPersonPage
@@ -73,6 +74,13 @@ fun DestinationContent(
         is Destination.Home -> {
             HomePage(
                 preferences = preferences,
+                modifier = modifier,
+            )
+        }
+
+        is Destination.Wanted -> {
+            WantedPage(
+                item = destination.item,
                 modifier = modifier,
             )
         }
