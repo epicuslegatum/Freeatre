@@ -11,6 +11,8 @@ What's different so far:
 - Repeat Section: loop part of a video from the player controls until you press Continue
 - Theme music plays when resting on an item on the home page
 
+There's also a [companion](companion) for a home server: a web page for building watch orders on a phone or PC.
+
 Builds are published to [latest-build](https://github.com/epicuslegatum/Freeatre/releases/tag/latest-build).
 
 ---

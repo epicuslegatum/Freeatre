@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - freeatre/**
+    paths-ignore:
+      - companion/**
   workflow_dispatch:
 
 defaults:
