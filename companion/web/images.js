@@ -9,6 +9,8 @@ const FILTERS = {
   chosen: ['Changed by you', (item) => item.art.c?.length > 0],
 };
 const PAGE = 48;
+/** A card has one picture, which is either a poster or a backdrop */
+const TABS = { poster: 'Poster', title: 'Title', backdrop: 'Backdrop' };
 
 /** The list, kept so that coming back from one item is quick and in the same place */
 let gallery = { search: '', filter: 'all', shown: PAGE, scroll: 0 };
@@ -55,6 +57,7 @@ function drawGallery() {
     .sort((a, b) => a.name.localeCompare(b.name));
   for (const button of view.querySelectorAll('.finder .use')) button.setAttribute('aria-pressed', String(button.name === gallery.filter));
   const width = innerWidth < 700 ? 104 : 150;
+  view.querySelector('.gallery').style.setProperty('--column', `${width}px`);
   view.querySelector('.gallery').replaceChildren(...(found.length ? found.slice(0, gallery.shown).map((item) => {
     const node = card(item, gallery.look);
     place(node, 0, 0);
@@ -73,17 +76,14 @@ function drawGallery() {
 // ---- One of them ----
 
 async function openImage(id) {
-  const [details, { look }, examples] = await Promise.all([api('GET', `art/item/${id}`), api('GET', 'look/edit'), api('GET', 'look/examples')]);
+  const [details, { look }] = await Promise.all([api('GET', `art/item/${id}`), api('GET', 'look/edit')]);
   const { p, t, c = [] } = details.art;
   const choice = { picture: c.includes('p') ? p : null, title: c.includes('t') ? t : null };
-  frameEditor = {
-    ...details, look, choice, saved: JSON.stringify(choice), part: 'picture', neighbours: examples.filter((e) => e.id !== id).slice(0, 4),
-  };
+  frameEditor = { ...details, look, choice, saved: JSON.stringify(choice), tab: null, part: 'picture', grown: false };
   // Straight away, rather than waiting for its turn
   if (!frameEditor.found.picture && details.options.clean.length) {
     frameEditor.found.picture = await api('POST', 'art/fetch', { kind: 'picture', path: details.options.clean[0].path }).catch(() => null);
   }
-  const zoom = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Zoom', oninput: () => zoomTo(sliderZoom(zoom.valueAsNumber)) });
   const strip = el('div', { className: 'strip', tabIndex: 0, role: 'group', 'aria-label': 'Preview. Drag or use the arrow keys to move the image, and plus or minus to zoom', onkeydown: frameKey });
   strip.addEventListener('pointerdown', startFraming);
   strip.addEventListener('wheel', (event) => {
@@ -91,24 +91,24 @@ async function openImage(id) {
     zoomTo(currentFrame().zoom * Math.exp(-event.deltaY / 600));
   }, { passive: false });
   view.classList.add('wide');
+  const grow = el('button', { className: 'plain growth', onclick: () => { frameEditor.grown = !frameEditor.grown; showGrowth(); } });
   view.replaceChildren(
     el('div', { className: 'bar' },
       el('button', { className: 'plain', title: 'All images', 'aria-label': 'All images', onclick: leaveImage }, icon('back')),
       el('h1', {}, details.name)),
-    strip,
-    el('div', { className: 'bar framing' },
-      ...['picture', 'title'].map((part) => el('button', { className: 'use part', name: part, onclick: () => showPart(part) }, part === 'picture' ? 'Picture' : 'Title')),
-      icon('small'), zoom, icon('large'),
-      el('button', { className: 'plain', title: 'Put back in the middle', 'aria-label': 'Put back in the middle', onclick: () => { setFrame({ x: 0, y: 0, zoom: 1 }); } }, icon('restart'))),
-    el('div', { className: 'choices' }),
+    el('div', { className: 'stand' }, strip, grow),
+    el('div', { className: 'tabs', role: 'tablist', onkeydown: tabKey }, ...Object.entries(TABS).map(([name, label]) => el('button', {
+      name, role: 'tab', id: `tab-${name}`, onclick: () => showTab(name),
+    }, label))),
+    el('div', { className: 'choices', role: 'tabpanel' }),
     el('div', { className: 'dock' }, el('div', { className: 'bar' },
       el('span', { className: 'state' }),
-      el('button', { onclick: () => { frameEditor.choice = { picture: null, title: null }; drawImage(); showPart(frameEditor.part); } }, 'Use automatic'),
+      el('button', { onclick: () => { frameEditor.choice = { picture: null, title: null }; drawImage(); showTab(frameEditor.tab === 'title' ? 'title' : pictureTab()); } }, 'Use automatic'),
       el('button', { className: 'main save', onclick: (event) => saveImage(event.currentTarget) }, 'Save'))),
   );
   new ResizeObserver(sizeStrip).observe(strip);
   drawImage();
-  showPart('picture');
+  showTab(pictureTab());
 }
 
 function leaveImage() {
@@ -140,22 +140,31 @@ function editedItem() {
   return { id, name, year, art: { ...art, c: [...(choice.picture ? ['p'] : []), ...(choice.title ? ['t'] : [])] } };
 }
 
-/** This one selected and at rest, among others from the library */
+/** Which tab the card's picture belongs to */
+function pictureTab() {
+  const { picture } = frameEditor.card.art;
+  if (picture.kind) return picture.kind === 'Backdrop' ? 'backdrop' : 'poster';
+  return (frameEditor.choice.picture ?? frameEditor.found.picture).ratio > 1 ? 'backdrop' : 'poster';
+}
+
 function drawImage() {
-  const strip = view.querySelector('.strip');
-  const { look, neighbours } = frameEditor;
-  const item = editedItem();
-  // Bigger than the rest of the page shows them, for zooming in
-  const selected = card(item, look, { pixels: LARGE });
-  selected.classList.add('on', 'mine');
-  const resting = card(item, look, { pixels: LARGE });
-  resting.classList.add('mine');
-  const [first, second, third] = neighbours.map((other) => card(other, look));
-  const cards = innerWidth < 700 ? [selected, first, resting] : [first, selected, second, resting, third];
-  strip.replaceChildren(...cards.filter(Boolean));
-  frameEditor.cards = [selected, resting];
+  // Bigger than the rest of the page shows it, for zooming in
+  frameEditor.card = card(editedItem(), frameEditor.look, { pixels: LARGE });
+  view.querySelector('.strip').replaceChildren(frameEditor.card);
+  showGrowth();
   sizeStrip();
   drawImageState();
+}
+
+/** Selected or at rest, as it would be on the TV */
+function showGrowth() {
+  const { card: node, grown } = frameEditor;
+  node.classList.toggle('on', grown);
+  const button = view.querySelector('.growth');
+  const label = grown ? 'Show it at rest' : 'Show it selected';
+  button.replaceChildren(icon(grown ? 'shrink' : 'grow'));
+  button.title = label;
+  button.setAttribute('aria-label', label);
 }
 
 function drawImageState() {
@@ -164,38 +173,42 @@ function drawImageState() {
   view.querySelector('.state').textContent = dirty ? 'Not saved yet' : choice.picture || choice.title ? 'Changed by you' : 'Automatic';
   view.querySelector('.save').disabled = !dirty;
   const slider = view.querySelector('.framing input');
+  if (!slider) return;
   const now = currentFrame();
   slider.disabled = !now;
+  view.querySelector('.framing button').disabled = !now;
+  const unused = view.querySelector('.unused');
+  unused.hidden = now !== null;
+  unused.textContent = {
+    poster: 'The card is using a backdrop. Pick a poster to use that instead.',
+    title: 'The card has no floating title. Pick one to add it.',
+    backdrop: 'The card is using a poster. Pick a backdrop to use that instead.',
+  }[frameEditor.tab];
   if (now && document.activeElement !== slider) slider.value = zoomSlider(now.zoom);
 }
 
 function sizeStrip() {
   const strip = view.querySelector('.strip');
   if (!strip?.children.length) return;
-  const { look } = frameEditor;
-  const gap = 0.16;
-  // Room for a title to grow at either end
-  const room = Math.max(gap, overhang(look));
-  const count = strip.children.length;
-  // As big as fits, leaving room to grow
-  const wide = strip.clientWidth / (count + gap * (count - 1) + room * 2);
-  const tall = innerHeight * 0.6 / (look.height / 100 + 0.3);
-  const width = Math.min(wide, tall);
-  const start = (strip.clientWidth - width * (count + gap * (count - 1))) / 2;
-  strip.style.height = `${width * (look.height / 100 + 0.3)}px`;
+  const { look, card: node } = frameEditor;
+  const height = look.height / 100;
+  // Room for the card, its glow and its title to grow, so that nothing moves or gets cut off
+  const beside = Math.max(overhang(look), look.cardGrow / 200 + 0.12);
+  const above = height * look.cardGrow / 200 + 0.12;
+  const width = Math.min(strip.clientWidth / (1 + beside * 2), innerHeight * 0.5 / (height + above * 2));
+  strip.style.height = `${width * (height + above * 2)}px`;
   frameEditor.width = width;
-  [...strip.children].forEach((node, i) => {
-    place(node, start + i * width * (1 + gap), width * 0.15);
-    layOut(node, look, width);
-  });
+  place(node, (strip.clientWidth - width) / 2, width * above);
+  layOut(node, look, width);
 }
 
 // ---- Moving and zooming ----
 
-/** Where the picture or title is now, or null if there isn't one */
+/** Where this tab's image is now, or null if the card isn't using one */
 function currentFrame() {
-  const { art } = frameEditor.cards[0];
-  return frameEditor.part === 'picture' ? art.picture : art.title;
+  const { tab, card: { art } } = frameEditor;
+  if (tab === 'title') return art.title;
+  return tab === pictureTab() ? art.picture : null;
 }
 
 /** The first change to something found automatically makes it a choice */
@@ -203,11 +216,11 @@ async function setFrame(change) {
   const { part, choice, found } = frameEditor;
   if (!currentFrame()) return;
   if (!choice[part]) {
-    const { picture, title } = frameEditor.cards[0].art;
+    const { picture, title } = frameEditor.card.art;
     if (part === 'title') {
       choice.title = title.words ? { use: 'words' } : { ...(frameEditor.jellyfin.title ?? found.title ?? { use: 'words' }) };
     } else {
-      const use = picture.kind === 'Primary' ? frameEditor.jellyfin.poster : found.picture;
+      const use = picture.kind === 'Primary' ? frameEditor.jellyfin.poster : picture.kind ? null : found.picture;
       if (!use) {
         toast('Choose a picture first');
         return;
@@ -220,10 +233,8 @@ async function setFrame(change) {
     return;
   }
   Object.assign(choice[part], change);
-  for (const node of frameEditor.cards) {
-    Object.assign(part === 'picture' ? node.art.picture : node.art.title, change);
-    node.redo();
-  }
+  Object.assign(currentFrame(), change);
+  frameEditor.card.redo();
   drawImageState();
 }
 
@@ -234,7 +245,7 @@ function moveBy(x, y) {
     setFrame({ x: Math.max(-1, Math.min(1, now.x + x)), y: Math.max(-1.6, Math.min(1, now.y + y)) });
     return;
   }
-  const { naturalWidth, naturalHeight } = frameEditor.cards[0].querySelector('.solid img');
+  const { naturalWidth, naturalHeight } = frameEditor.card.querySelector('.solid img');
   // As it ends up, so that dragging past an edge doesn't have to be undone
   const framed = frame({ ...now, x: now.x + x, y: now.y + y }, naturalWidth / naturalHeight || 2 / 3);
   setFrame({ x: framed.x, y: framed.y, zoom: framed.zoom });
@@ -242,7 +253,7 @@ function moveBy(x, y) {
 
 const zoomLimits = () => {
   if (frameEditor.part === 'title') return [0.4, 2.5];
-  const { naturalWidth, naturalHeight } = frameEditor.cards[0].querySelector('.solid img');
+  const { naturalWidth, naturalHeight } = frameEditor.card.querySelector('.solid img');
   return [frame({ x: 0, y: 0, zoom: 0 }, naturalWidth / naturalHeight || 2 / 3).least, 4];
 };
 // Each step of the slider makes the same difference
@@ -261,8 +272,7 @@ function zoomTo(value) {
 }
 
 function startFraming(event) {
-  const node = event.target.closest('.card.mine');
-  if (!node || event.button) return;
+  if (!event.target.closest('.card') || event.button) return;
   event.preventDefault();
   const strip = event.currentTarget;
   strip.focus({ preventScroll: true });
@@ -270,12 +280,8 @@ function startFraming(event) {
   const { framing } = strip;
   framing.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (framing.size > 1) return;
-  // The title lets clicks through, so see whether it's under the pointer
-  const box = node.querySelector('.title')?.getBoundingClientRect();
-  const onTitle = box && event.clientX > box.left && event.clientX < box.right && event.clientY > box.top && event.clientY < box.bottom;
-  showPart(onTitle ? 'title' : 'picture');
   strip.setPointerCapture(event.pointerId);
-  const grown = () => (node.classList.contains('on') ? 1 + frameEditor.look.cardGrow / 100 : 1);
+  const grown = () => (frameEditor.grown ? 1 + frameEditor.look.cardGrow / 100 : 1);
   const spread = () => { const [a, b] = [...framing.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const move = (moved) => {
     const last = framing.get(moved.pointerId);
@@ -283,7 +289,7 @@ function startFraming(event) {
     const before = framing.size > 1 ? spread() : 0;
     framing.set(moved.pointerId, { x: moved.clientX, y: moved.clientY });
     if (framing.size > 1) {
-      if (before > 0) zoomTo(currentFrame().zoom * spread() / before);
+      if (before > 0) zoomTo(currentFrame()?.zoom * spread() / before);
     } else {
       const size = frameEditor.width * grown();
       moveBy((moved.clientX - last.x) / size, (moved.clientY - last.y) / size);
@@ -313,39 +319,57 @@ function frameKey(event) {
 
 // ---- Choosing ----
 
-function showPart(part) {
-  const box = view.querySelector('.choices');
-  for (const button of view.querySelectorAll('.part')) button.setAttribute('aria-pressed', String(button.name === part));
-  if (frameEditor.part === part && box.children.length && box.dataset.part === part) {
-    drawImageState();
-    return;
-  }
+function tabKey(event) {
+  const names = Object.keys(TABS);
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!by) return;
+  event.preventDefault();
+  const next = names[(names.indexOf(frameEditor.tab) + by + names.length) % names.length];
+  showTab(next);
+  view.querySelector(`#tab-${next}`).focus();
+}
+
+function showTab(tab) {
+  frameEditor.tab = tab;
+  const part = tab === 'title' ? 'title' : 'picture';
   frameEditor.part = part;
-  box.dataset.part = part;
+  for (const button of view.querySelectorAll('.tabs button')) {
+    button.setAttribute('aria-selected', String(button.name === tab));
+    button.tabIndex = button.name === tab ? 0 : -1;
+  }
   const { options, jellyfin, problem } = frameEditor;
-  const group = (title, children) => (children.length ? [el('h2', {}, title), el('div', { className: 'thumbs' }, ...children)] : []);
-  const tmdb = (list, kind, text) => list.map((image) => thumb(`https://image.tmdb.org/t/p/${kind === 'backdrop' ? 'w300' : 'w185'}${image.path}`, image.ratio, kind === 'title',
+  const zoom = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Zoom', oninput: () => zoomTo(sliderZoom(zoom.valueAsNumber)) });
+  const thumbs = (children) => el('div', { className: `thumbs ${tab}s` }, ...children);
+  const group = (title, children) => (children.length ? [el('h2', {}, title), thumbs(children)] : []);
+  const only = (children) => (children.length ? thumbs(children) : el('p', { className: 'quiet' }, 'None were found. You can upload one or use a link.'));
+  const tmdb = (list, kind, text) => list.map((image) => thumb(`https://image.tmdb.org/t/p/${kind === 'backdrop' ? 'w300' : 'w185'}${image.path}`,
     (button) => run(button, async () => choose(part, await api('POST', 'art/fetch', { kind, path: image.path }), text))));
-  const mine = (image, text) => (image ? [thumb(imageFile(image, SMALL), image.ratio, part === 'title', () => choose(part, image, text))] : []);
-  const own = [uploadButton(part), linkButton(part)];
+  const mine = (image, text) => (image ? [thumb(imageFile(image, SMALL), () => choose(part, image, text))] : []);
+  const box = view.querySelector('.choices');
+  box.setAttribute('aria-labelledby', `tab-${tab}`);
   box.replaceChildren(...[
+    el('div', { className: 'bar framing' }, icon('small'), zoom, icon('large'),
+      el('button', { className: 'plain', title: 'Put back in the middle', 'aria-label': 'Put back in the middle', onclick: () => { setFrame({ x: 0, y: 0, zoom: 1 }); } }, icon('restart'))),
+    el('p', { className: 'quiet unused' }),
     problem ? el('p', { className: 'error' }, `${problem}.`) : null,
-    ...(part === 'picture'
-      ? [el('div', { className: 'bar' }, ...own),
-        ...group('Text-free posters', tmdb(options.clean, 'picture')),
-        ...group('Backdrops', tmdb(options.backdrops, 'backdrop')),
-        ...group('With text, so no floating title', [...mine(jellyfin.poster, true), ...tmdb(options.posters, 'picture', true)])]
-      : [el('div', { className: 'bar' }, ...own,
-        el('button', { onclick: () => choose('title', { use: 'words' }) }, 'Write it instead'),
-        el('button', { onclick: () => choose('title', { use: 'none' }) }, 'No title')),
-      ...group('Title images', [...mine(jellyfin.title), ...tmdb(options.titles, 'title')])]),
+    el('div', { className: 'bar own' }, uploadButton(part), linkButton(part), ...(tab === 'title' ? [
+      el('button', { onclick: () => choose('title', { use: 'words' }) }, 'Write it instead'),
+      el('button', { onclick: () => choose('title', { use: 'none' }) }, 'No title')] : [])),
+    ...{
+      poster: () => {
+        const groups = [...group('Text-free', tmdb(options.clean, 'picture')),
+          ...group('With text, so no floating title', [...mine(jellyfin.poster, true), ...tmdb(options.posters, 'picture', true)])];
+        return groups.length ? groups : [only([])];
+      },
+      title: () => [only([...mine(jellyfin.title), ...tmdb(options.titles, 'title')])],
+      backdrop: () => [only(tmdb(options.backdrops, 'backdrop'))],
+    }[tab](),
   ].filter(Boolean));
   drawImageState();
 }
 
-function thumb(url, ratio, dark, onpick) {
-  const button = el('button', { className: `thumb${dark ? ' logo' : ''}`, 'aria-label': 'Use this image' }, el('img', { src: url, alt: '', loading: 'lazy' }));
-  button.style.aspectRatio = String(Math.min(4, Math.max(0.5, ratio)));
+function thumb(url, onpick) {
+  const button = el('button', { className: 'thumb', 'aria-label': 'Use this image' }, el('img', { src: url, alt: '', loading: 'lazy' }));
   button.addEventListener('click', () => onpick(button));
   return button;
 }
@@ -359,6 +383,8 @@ function choose(part, image, text = false) {
     else if (choice.title?.use === 'none') choice.title = null;
   }
   drawImage();
+  // Such as after uploading a wide picture as a poster
+  if (part === 'picture' && frameEditor.tab !== pictureTab()) showTab(pictureTab());
   view.querySelector('.strip').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 

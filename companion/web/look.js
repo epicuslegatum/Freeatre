@@ -254,7 +254,9 @@ function card(item, look, { sample = null, onpick = null, pixels = SMALL } = {})
       item.watched ? icon('seen') : null,
       item.left && !item.watched ? el('span', { className: 'left' }, String(item.left)) : null,
       item.favourite ? el('span', { className: 'heart' }, '♥') : null];
-  const again = () => { if (node.redo) node.redo(); };
+  // Titles that are words are ready before the rest of the card
+  let node = null;
+  const again = () => node?.redo?.();
   const picture = el('img', { alt: '', draggable: false, onload: again });
   if (art.picture.url) picture.src = art.picture.url;
   else loadInto(picture, item.id, art.picture.kind);
@@ -282,7 +284,7 @@ function card(item, look, { sample = null, onpick = null, pixels = SMALL } = {})
       }
     }
   }
-  const node = el('div', { className: `card${sample ? ' missing' : ''}` },
+  node = el('div', { className: `card${sample ? ' missing' : ''}` },
     el('div', { className: 'body' },
       el('div', { className: 'solid' }, picture, el('div', { className: 'fade' }), el('div', { className: 'edge' })),
       el('div', { className: 'tags' }, ...tags)),
