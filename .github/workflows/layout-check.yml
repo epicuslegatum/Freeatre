@@ -1,0 +1,29 @@
+name: Layout check
+on:
+  push:
+    branches: [layout-check]
+defaults:
+  run:
+    shell: bash
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: ./gradlew testDefaultDebugUnitTest --tests '*ShapesTest*' --tests '*PosterCardTest*' --tests '*SavedLibraryTest*' --tests '*CardGridTest*' --tests '*AmbienceTest*' --tests '*PosterCardTest*'
+      - if: always()
+        run: |
+          python3 - <<'P'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              for c in E.parse(f).iter('testcase'):
+                  x = c.find('failure')
+                  print('RESULT', c.get('name'), '|', 'ok' if x is None else (x.get('message') or x.text or '')[:900].replace('\n', ' '))
+          P
+          for f in app/build/screenshots/*.jpg; do echo "PIC $(basename "$f") $(base64 -w0 "$f")"; done
