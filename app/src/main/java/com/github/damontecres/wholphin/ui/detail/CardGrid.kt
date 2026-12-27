@@ -72,6 +72,10 @@ import com.github.damontecres.wholphin.ui.playback.isBackwardButton
 import com.github.damontecres.wholphin.ui.playback.isForwardButton
 import com.github.damontecres.wholphin.ui.playback.isPlayKeyUp
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.util.GlideToFocused
+import com.github.damontecres.wholphin.ui.util.NoBringIntoViewSpec
+import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
+import com.github.damontecres.wholphin.ui.util.visibleSize
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.launch
@@ -80,6 +84,9 @@ import timber.log.Timber
 import kotlin.math.ceil
 
 private const val DEBUG = false
+
+/** How far down the focused row is, as a part of the height. The same place that Android TV would put it. */
+private const val RESTING_FRACTION = .3f
 
 interface CardGridItem {
     val gridId: String
@@ -99,6 +106,7 @@ data class GridItemDetails<T : CardGridItem>(
 /**
  * Shows a vertical grid of [CardGridItem]s
  *
+ * @param bringIntoViewSpec use [ScrollToTopBringIntoViewSpec] to keep the focused row at the top, otherwise it's a bit lower
  * @param overhang how much space to leave at either end, as a part of a card's width
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -133,6 +141,19 @@ fun <T : CardGridItem> CardGrid(
             cacheWindow = LazyLayoutCacheWindow(aheadFraction = 2f, behindFraction = 0.5f),
             initialFirstVisibleItemIndex = focusedIndex,
         )
+    // Only for the card that's really focused, unlike focusedIndex which can be ahead of it
+    var focusedRow by remember { mutableIntStateOf(-1) }
+    val currentSpec by rememberUpdatedState(bringIntoViewSpec)
+    val restingPosition =
+        remember {
+            { visibleSize: Int ->
+                val spec = currentSpec
+                val fromTop = if (spec is ScrollToTopBringIntoViewSpec) spec.spaceAbovePx else visibleSize * RESTING_FRACTION
+                fromTop.toInt() - gridState.layoutInfo.beforeContentPadding
+            }
+        }
+    GlideToFocused(gridState, columns, { focusedRow }, restingPosition)
+
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
     val zeroFocus = remember { FocusRequester() }
@@ -226,7 +247,8 @@ fun <T : CardGridItem> CardGrid(
                     Timber.d("Alphabet jump to $jumpPosition")
                     if (jumpPosition >= 0) {
                         pager.getOrNull(jumpPosition)
-                        gridState.scrollToItem(jumpPosition)
+                        // Where it will rest, so that it doesn't have to move again
+                        gridState.scrollToItem(jumpPosition, -restingPosition(gridState.visibleSize))
                         focusOn(jumpPosition)
                         alphabetFocus = true
                     }
@@ -262,7 +284,7 @@ fun <T : CardGridItem> CardGrid(
                             if (newPosition > 0) {
                                 scope.launch(ExceptionHandler()) {
                                     pager.getOrNull(newPosition)
-                                    gridState.scrollToItem(newPosition)
+                                    gridState.scrollToItem(newPosition, -restingPosition(gridState.visibleSize))
                                     focusOn(newPosition)
                                     alphabetFocus = true
                                 }
@@ -320,7 +342,7 @@ fun <T : CardGridItem> CardGrid(
                 val spacingPx = with(density) { spacing.toPx() }
                 val cardWidthPx = ceil((constraints.maxWidth - (spacingPx * (columns - 1))) / (columns + overhang * 2)).toInt()
                 val sidePadding = with(density) { (cardWidthPx * overhang).toDp() }
-                CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoViewSpec) {
+                CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoViewSpec) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
                         horizontalArrangement = Arrangement.spacedBy(spacing),
@@ -383,6 +405,7 @@ fun <T : CardGridItem> CardGrid(
                                                     if (focusState.isFocused) {
                                                         // Focused, so set that up
                                                         focusOn(index)
+                                                        focusedRow = index / columns
                                                         positionCallback?.invoke(columns, index)
                                                     }
                                                 },

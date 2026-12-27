@@ -26,6 +26,7 @@ import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.RememberedTabService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.util.GlideSizeSpec
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import dagger.assisted.Assisted
@@ -172,8 +173,8 @@ fun TabbedPage(
     ) {
         AnimatedVisibility(
             showTabs,
-            enter = expandVertically(),
-            exit = shrinkVertically(),
+            enter = expandVertically(GlideSizeSpec),
+            exit = shrinkVertically(GlideSizeSpec),
         ) {
             TabRow(
                 selectedTabIndex = selectedTabIndex,
@@ -217,8 +218,8 @@ fun <T> KeyedTabbedPage(
     ) {
         AnimatedVisibility(
             showTabs,
-            enter = expandVertically(),
-            exit = shrinkVertically(),
+            enter = expandVertically(GlideSizeSpec),
+            exit = shrinkVertically(GlideSizeSpec),
         ) {
             KeyedTabRow(
                 selectedTabKey = selectedTabKey,

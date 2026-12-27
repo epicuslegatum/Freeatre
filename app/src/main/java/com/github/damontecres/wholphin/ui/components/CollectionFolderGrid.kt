@@ -45,6 +45,7 @@ import com.github.damontecres.wholphin.ui.detail.CardGrid
 import com.github.damontecres.wholphin.ui.detail.GridItemDetails
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.main.HomePageHeader
+import com.github.damontecres.wholphin.ui.util.GlideSizeSpec
 import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
@@ -301,8 +302,8 @@ fun CollectionFolderHeader(
 ) {
     AnimatedVisibility(
         showHeader,
-        enter = expandVertically(),
-        exit = shrinkVertically(),
+        enter = expandVertically(GlideSizeSpec),
+        exit = shrinkVertically(GlideSizeSpec),
         modifier = modifier,
     ) {
         val focusRequester = remember { FocusRequester() }

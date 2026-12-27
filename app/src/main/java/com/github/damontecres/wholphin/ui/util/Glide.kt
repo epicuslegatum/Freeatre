@@ -1,13 +1,20 @@
 package com.github.damontecres.wholphin.ui.util
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,6 +36,9 @@ object NoBringIntoViewSpec : BringIntoViewSpec {
     ): Float = 0f
 }
 
+/** For anything that changes size while a list glides, so that they move as one */
+val GlideSizeSpec: FiniteAnimationSpec<IntSize> = spring(stiffness = SPEED * SPEED, visibilityThreshold = IntSize.VisibilityThreshold)
+
 /**
  * Follows the focused item in one continuous movement. Moving again partway keeps the speed, instead of starting over.
  *
@@ -47,23 +57,59 @@ fun GlideToFocused(
         snapshotFlow { currentFocusedIndex() }
             .filter { it >= 0 }
             .collect {
-                try {
-                    state.follow {
-                        val visibleSize = state.layoutInfo.run { viewportEndOffset - viewportStartOffset }
-                        state.distanceTo(currentFocusedIndex(), currentPosition(visibleSize))
-                    }
-                } catch (ex: CancellationException) {
-                    // Something else might have scrolled the list, so only stop if the list has gone
-                    currentCoroutineContext().ensureActive()
+                state.tryFollow {
+                    val visibleSize = state.layoutInfo.run { viewportEndOffset - viewportStartOffset }
+                    state.distanceTo(currentFocusedIndex(), currentPosition(visibleSize))
                 }
             }
     }
 }
 
 /**
+ * The same for the rows of a vertical grid. It starts in the right place, and stays there if the grid changes size.
+ *
+ * @param focusedRow the row to follow, or a negative number for none
+ */
+@Composable
+fun GlideToFocused(
+    state: LazyGridState,
+    columns: Int,
+    focusedRow: () -> Int,
+    position: (visibleSize: Int) -> Int,
+) {
+    val currentColumns by rememberUpdatedState(columns)
+    val currentFocusedRow by rememberUpdatedState(focusedRow)
+    val currentPosition by rememberUpdatedState(position)
+    LaunchedEffect(state) {
+        val distance = { state.distanceTo(currentFocusedRow(), currentColumns, currentPosition(state.visibleSize)) }
+        var first = true
+        snapshotFlow { currentFocusedRow() to state.visibleSize }
+            .filter { (row, size) -> row >= 0 && size > 0 }
+            .collect {
+                if (first) {
+                    first = false
+                    state.scrollBy(distance())
+                } else {
+                    state.tryFollow(distance)
+                }
+            }
+    }
+}
+
+val LazyGridState.visibleSize: Int get() = layoutInfo.run { viewportEndOffset - viewportStartOffset }
+
+private suspend fun ScrollableState.tryFollow(distance: () -> Float) =
+    try {
+        follow(distance)
+    } catch (ex: CancellationException) {
+        // Something else might have scrolled the list, so only stop if the list has gone
+        currentCoroutineContext().ensureActive()
+    }
+
+/**
  * Scroll until there's no distance left. It's checked on every frame, so it can change on the way.
  */
-private suspend fun LazyListState.follow(distance: () -> Float) {
+private suspend fun ScrollableState.follow(distance: () -> Float) {
     if (abs(distance()) < 1f) return
     scroll {
         var glide = Glide(remaining = distance(), velocity = 0f)
@@ -119,6 +165,27 @@ private fun LazyListState.distanceTo(
         contentStart = 0,
         contentEnd = info.viewportEndOffset - info.afterContentPadding,
         index = index,
+        position = position,
+    ).toFloat()
+}
+
+private fun LazyGridState.distanceTo(
+    row: Int,
+    columns: Int,
+    position: Int,
+): Float {
+    val info = layoutInfo
+    val visible =
+        info.visibleItemsInfo
+            .groupBy { it.index / columns }
+            .map { (row, items) -> VisibleItem(row, items.first().offset.y, items.maxOf { it.size.height }) }
+    return glideDistance(
+        visible = visible,
+        count = (info.totalItemsCount + columns - 1) / columns,
+        spacing = info.mainAxisItemSpacing,
+        contentStart = 0,
+        contentEnd = info.viewportEndOffset - info.afterContentPadding,
+        index = row,
         position = position,
     ).toFloat()
 }
