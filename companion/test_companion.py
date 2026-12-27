@@ -403,6 +403,7 @@ class FakeArr(wanted.Arr):
 
     def __init__(self, name, data):
         super().__init__(name, "http://arr", "key")
+        self.asked = []
         self.data = data
 
     def get(self, path, **query):
@@ -410,8 +411,25 @@ class FakeArr(wanted.Arr):
             raise common.ApiError(502, "Can't reach it")
         if path == "queue":
             return {"records": self.data.get("queue", [])}
+        if path == "queue/details":
+            (name, value), = query.items()
+            return [q for q in self.data.get("queue", []) if q.get(name) == value]
+        if path.startswith("command/"):
+            if path not in self.data:
+                raise common.ApiError(502, "It returned an error (404)")
+            return self.data[path]
+        if path.startswith(("movie/", "episode/")):
+            kind, n = path.split("/")
+            return next(i for i in self.data[kind] if i["id"] == int(n))
         found = self.data[path]
         return [e for e in found if e["seriesId"] == query["seriesId"]] if "seriesId" in query else found
+
+
+    def post(self, path, body):
+        assert path == "command"
+        self.asked.append(body)
+        self.data["command/900"] = {"id": 900, "status": "started"}
+        return {"id": 900}
 
 
 def series(n, title, files, tvdb=None, **extra):
@@ -593,6 +611,82 @@ class WantedTest(unittest.TestCase):
         self.assertEqual("missing", found["Out"]["status"])
         self.assertEqual(("downloading", None), (found["Only in cinemas"]["status"], found["Only in cinemas"]["date"]))
         self.assertEqual("unknown", now(self.radarr["movie"][2], set())["status"])
+
+    def grab(self, source, method="GET"):
+        return self.call(method, f"/api/wanted/grab/{source}", {} if method == "POST" else None)[1]
+
+    def test_grab_needs_an_administrator(self):
+        self.assertEqual({"allowed": False, "state": "idle"}, self.grab("film/72"))
+        self.assertEqual(403, self.call("POST", "/api/wanted/grab/film/72", {})[0])
+        self.headers["X-Freeatre-Token"] = "bad"
+        self.assertEqual(401, self.call("POST", "/api/wanted/grab/film/72", {})[0])
+        self.assertEqual([], worker.WorkerHandler.wanted.radarr.asked)
+
+    def test_grab_asks_for_the_right_thing(self):
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        current = worker.WorkerHandler.wanted
+        (first, second), (charmed,) = self.get(f"show/{new_id(200)}"), [i for i in self.get(f"library/{FakeJellyfin.TV}") if i["title"] == "Charmed"]
+        self.assertEqual("episode/1/12", first["episodes"][0]["source"])
+        self.assertEqual(("season/1/2", "show/4"), (second["card"]["source"], charmed["source"]))
+        for source in ("episode/2/21", "season/2/3", "show/2"):
+            self.assertEqual({"allowed": True, "state": "searching"}, self.grab(source, "POST"))
+            # Asking again while it's going doesn't start another
+            self.assertEqual("searching", self.grab(source, "POST")["state"])
+        self.grab("film/72", "POST")
+        self.assertEqual(
+            [{"name": "EpisodeSearch", "episodeIds": [21]}, {"name": "SeasonSearch", "seriesId": 2, "seasonNumber": 3}, {"name": "SeriesSearch", "seriesId": 2}],
+            current.sonarr.asked,
+        )
+        self.assertEqual([{"name": "MoviesSearch", "movieIds": [72]}], current.radarr.asked)
+        for bad in ("film/9999", "show/9999"):
+            self.assertEqual(404, self.call("POST", f"/api/wanted/grab/{bad}", {})[0], bad)
+        for bad in ("film/1/2", "season/1", "delete/1"):
+            self.assertEqual(400, self.call("POST", f"/api/wanted/grab/{bad}", {})[0], bad)
+
+    def test_grab_progress(self):
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        current = worker.WorkerHandler.wanted
+        self.assertEqual({"allowed": True, "state": "idle"}, self.grab("film/72"))
+        self.grab("film/72", "POST")
+        self.assertEqual("searching", self.grab("film/72")["state"])
+        self.radarr["command/900"] = {"status": "completed", "message": "Movie search completed. 0 reports downloaded."}
+        self.assertEqual("nothing", self.grab("film/72")["state"])
+        # So it can be tried again
+        self.assertEqual("searching", self.grab("film/72", "POST")["state"])
+        self.radarr["command/900"] = {"status": "completed", "message": "Movie search completed. 1 reports downloaded."}
+        self.assertEqual("starting", self.grab("film/72")["state"])
+        download = {"movieId": 72, "downloadId": "a", "size": 1000, "sizeleft": 550, "timeleft": "01:10:20", "trackedDownloadState": "downloading"}
+        self.radarr["queue"] = [download]
+        self.assertEqual({"allowed": True, "state": "downloading", "percent": 45, "minutes": 70}, self.grab("film/72"))
+        self.assertIn(72, current.film_queue)
+        self.radarr["queue"] = [{**download, "trackedDownloadStatus": "warning"}]
+        self.assertEqual("stuck", self.grab("film/72")["state"])
+        self.radarr["queue"] = [{**download, "sizeleft": 0, "trackedDownloadState": "importing"}]
+        self.assertEqual({"allowed": True, "state": "importing", "percent": 100}, self.grab("film/72"))
+        self.radarr["queue"] = []
+        self.radarr["movie"][1]["hasFile"] = True
+        self.assertEqual("done", self.grab("film/72")["state"])
+        self.assertEqual({}, current.grabs.jobs)
+
+    def test_grab_season_in_one_download(self):
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        pack = {"seriesId": 1, "downloadId": "b", "size": 100, "sizeleft": 25, "timeleft": "2.00:00:00"}
+        self.sonarr["queue"] = [{**pack, "seasonNumber": 2, "episodeId": n} for n in (13, 14)] + [{**pack, "downloadId": "c", "seasonNumber": 1, "sizeleft": 100}]
+        self.assertEqual({"allowed": True, "state": "downloading", "percent": 75, "minutes": 2880}, self.grab("season/1/2"))
+        self.assertEqual("downloading", self.grab("episode/1/14")["state"])
+        self.assertEqual("idle", self.grab("episode/1/15")["state"])
+
+    def test_grab_that_goes_wrong(self):
+        FakeJellyfin.policy = {"IsAdministrator": True}
+        self.grab("film/72", "POST")
+        self.radarr["command/900"] = {"status": "failed"}
+        self.assertEqual("failed", self.grab("film/72")["state"])
+        # They forget searches after a while
+        self.grab("film/72", "POST")
+        del self.radarr["command/900"]
+        self.assertEqual("idle", self.grab("film/72")["state"])
+        worker.WorkerHandler.wanted.radarr.data = None
+        self.assertEqual(502, self.call("POST", "/api/wanted/grab/film/72", {})[0])
 
     def test_sort_names(self):
         self.assertEqual("boys", wanted.sort_name("The Boys"))

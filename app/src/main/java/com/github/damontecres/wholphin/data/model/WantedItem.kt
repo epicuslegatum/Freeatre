@@ -12,6 +12,7 @@ import java.time.LocalDate
 /**
  * Something that Sonarr or Radarr is looking for, so it isn't in Jellyfin yet. Comes from the companion.
  *
+ * @param source what to call it when asking for it to be downloaded, or null if the companion is too old
  * @param before how many of the server's items go before this one, when sorted in their usual order
  */
 @Serializable
@@ -30,7 +31,17 @@ data class WantedItem(
     val episode: Int? = null,
     val seriesId: String? = null,
     val before: Int? = null,
+    val source: String? = null,
 ) {
+    /** The [source] of the whole season that this episode is in */
+    val seasonSource: String?
+        get() =
+            source
+                ?.takeIf { kind == WantedKind.EPISODE && season != null }
+                ?.split("/")
+                ?.getOrNull(1)
+                ?.let { "season/$it/$season" }
+
     val localDate: LocalDate? get() = date?.let(LocalDate::parse)
 
     /**
@@ -102,3 +113,57 @@ data class WantedSeason(
     val episodes: List<WantedItem>,
     val card: WantedItem? = null,
 )
+
+/**
+ * How asking for something to be downloaded is going
+ *
+ * @param allowed whether this person may ask
+ * @param minutes roughly how long is left
+ */
+@Serializable
+data class GrabStatus(
+    val allowed: Boolean,
+    val state: GrabState,
+    val percent: Int? = null,
+    val minutes: Int? = null,
+)
+
+@Serializable
+enum class GrabState(
+    /** Whether it will change by itself */
+    val busy: Boolean,
+) {
+    @SerialName("idle")
+    IDLE(false),
+
+    @SerialName("searching")
+    SEARCHING(true),
+
+    /** Sent to be downloaded, but not listed yet */
+    @SerialName("starting")
+    STARTING(true),
+
+    @SerialName("downloading")
+    DOWNLOADING(true),
+
+    /** Finished downloading, and being moved into place */
+    @SerialName("importing")
+    IMPORTING(true),
+
+    /** Needs someone to look at it in Sonarr or Radarr */
+    @SerialName("stuck")
+    STUCK(true),
+
+    @SerialName("nothing")
+    NOTHING(false),
+
+    @SerialName("failed")
+    FAILED(false),
+
+    @SerialName("done")
+    DONE(false),
+    ;
+
+    /** Whether there's any point in asking for it now */
+    val canAsk get() = this == IDLE || this == NOTHING || this == FAILED
+}

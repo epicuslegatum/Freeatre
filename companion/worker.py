@@ -85,11 +85,17 @@ class WorkerHandler(Handler):
                 found = self.wanted.coming_soon(jellyfin)
                 hidden_ids = self.hidden.ids(jellyfin) if found else ()
                 return [item for item in found if item.get("seriesId") not in hidden_ids]
+            found = re.fullmatch(r"/api/wanted/grab/([a-z]+(?:/\d+)+)", self.path)
+            if found:
+                return self.wanted.grabs.look(jellyfin, found[1])
             found = re.fullmatch(rf"/api/wanted/(library|show)/{ID}", self.path)
             if found:
                 return getattr(self.wanted, found[1])(jellyfin, found[2])
             if self.path == "/api/wanted/people":
                 return self.wanted.people_choices(jellyfin)
+        found = re.fullmatch(r"/api/wanted/grab/([a-z]+(?:/\d+)+)", self.path)
+        if found and self.command == "POST":
+            return self.wanted.grabs.start(jellyfin, found[1])
         found = re.fullmatch(rf"/api/wanted/people/{ID}", self.path)
         if found and self.command == "GET":
             return self.wanted.get_choice(jellyfin, found[1])

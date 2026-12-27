@@ -3,10 +3,9 @@
 Runs on the home server alongside Jellyfin. It needs Python 3, and Pillow (Debian's `python3-pil`, which the install script adds) to make sharp images in the size that the TV shows them. Image originals are kept in `/var/lib/freeatre-companion`, usually 1 to 2 MB for each film and show. It does four things:
 
 - A web page for building watch orders on a phone or PC
-- Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It only reads from them, every 15 minutes.
-
+- Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It reads from them every 15 minutes. Jellyfin administrators can also have them search for something now, by opening its card on the TV. They choose what to download by their own rules.
 - A web page for changing how cards look on the TV app, with a preview. Only Jellyfin administrators can use it, and it changes for everyone. It's kept in `/var/lib/freeatre-companion`.
-- Has Jellyfin find text-free posters and title images for those cards, and has a web page for choosing, uploading and framing them. These are kept in the same folder and never change Jellyfin's own. Allow roughly 100 KB for each film or show.
+- Has Jellyfin find text-free posters and title images for those cards, and has a web page for choosing, uploading and framing them. These are kept in the same folder and never change Jellyfin's own.
 
 ## Install or update
 

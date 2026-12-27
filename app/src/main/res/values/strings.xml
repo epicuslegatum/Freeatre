@@ -878,6 +878,29 @@
     <string name="wanted_downloading_long">Downloading now</string>
     <string name="wanted_close">Close</string>
     <string name="wanted_show">Upcoming and missing</string>
+    <string name="sonarr" translatable="false">Sonarr</string>
+    <string name="radarr" translatable="false">Radarr</string>
+    <string name="grab_film">Download</string>
+    <string name="grab_episode">Download episode</string>
+    <string name="grab_season">Download season</string>
+    <string name="grab_show">Download show</string>
+    <string name="grab_searching">Searching. This can take a minute</string>
+    <string name="grab_starting">Found it. Starting the download…</string>
+    <string name="grab_importing">Downloaded. Adding it to the library…</string>
+    <string name="grab_done">Downloaded. It will be in the library soon</string>
+    <string name="grab_nothing">Nothing suitable found. %1$s will keep looking for new releases</string>
+    <string name="grab_failed">The search didn\'t work. Check %1$s, or try again</string>
+    <string name="grab_stuck">The download needs attention in %1$s</string>
+    <string name="grab_upcoming">%1$s will look for it when it comes out</string>
+    <string name="grab_about_season">Season %1$d: %2$s</string>
+    <plurals name="grab_minutes">
+        <item quantity="one">about %1$d minute left</item>
+        <item quantity="other">about %1$d minutes left</item>
+    </plurals>
+    <plurals name="grab_hours">
+        <item quantity="one">about %1$d hour left</item>
+        <item quantity="other">about %1$d hours left</item>
+    </plurals>
     <string name="wanted_show_on">Shown as faded cards</string>
     <string name="wanted_show_off">Hidden</string>
     <string name="hide_show">Hide show</string>

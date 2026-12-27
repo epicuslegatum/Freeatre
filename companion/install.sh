@@ -74,7 +74,7 @@ if ! /usr/bin/python3 -c "import PIL" &> /dev/null; then
 fi
 
 install -d "$target/web"
-install -m 644 "$here"/{art,common,front,hidden,lists,look,sizes,wanted,worker}.py "$target/"
+install -m 644 "$here"/{art,common,front,grab,hidden,lists,look,sizes,wanted,worker}.py "$target/"
 install -m 644 "$here"/web/* "$target/web/"
 
 sandbox="User=freeatre

@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.services
 
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.model.GrabStatus
 import com.github.damontecres.wholphin.data.model.WantedItem
 import com.github.damontecres.wholphin.data.model.WantedSeason
 import com.github.damontecres.wholphin.services.hilt.StandardOkHttpClient
@@ -103,6 +104,35 @@ class CompanionService
                 Timber.w(ex, "Could not get or change whether wanted items are shown")
                 null
             }
+
+        /**
+         * How downloading something is going, or null if the companion can't say
+         *
+         * @param source [WantedItem.source] or [WantedItem.seasonSource]
+         */
+        suspend fun getGrabStatus(source: String): GrabStatus? = getOrNull("api/wanted/grab/$source")?.let { readGrabStatus(it) }
+
+        /**
+         * Have Sonarr or Radarr look for something now
+         */
+        suspend fun grab(source: String): Pair<GrabStatus?, CompanionError?> =
+            when (val answer = send("api/wanted/grab/$source", "POST", "{}")) {
+                is CompanionAnswer.Failure -> null to answer.error
+                is CompanionAnswer.Success -> readGrabStatus(answer.text) to null
+            }
+
+        private fun readGrabStatus(text: String): GrabStatus? =
+            try {
+                json.decodeFromString<GrabStatus>(text)
+            } catch (ex: IllegalArgumentException) {
+                Timber.w(ex, "Unexpected download status")
+                null
+            }
+
+        /**
+         * Lists of wanted items will be asked for again, since something about them has changed
+         */
+        fun forgetWanted() = cache.clear()
 
         /**
          * How cards should look, or null if the companion can't say

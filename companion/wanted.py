@@ -1,4 +1,4 @@
-"""What Sonarr and Radarr are looking for but don't have yet. Only ever reads from them."""
+"""What Sonarr and Radarr are looking for but don't have yet. Only reads from them, see grab.py for the rest."""
 
 import hashlib
 import json
@@ -12,6 +12,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from common import ApiError, Jellyfin, check_id
+from grab import Grabs
 from lists import normalise
 
 REFRESH = 15 * 60
@@ -37,10 +38,14 @@ class Arr:
         return bool(self.url and self.key)
 
     def get(self, path, **query):
-        url = f"{self.url}/api/v3/{path}"
-        if query:
-            url += "?" + urllib.parse.urlencode(query)
-        request = urllib.request.Request(url, headers={"X-Api-Key": self.key, "Accept": "application/json"})
+        return self.send(path + ("?" + urllib.parse.urlencode(query) if query else ""))
+
+    def post(self, path, body):
+        return self.send(path, json.dumps(body).encode())
+
+    def send(self, path, data=None):
+        headers = {"X-Api-Key": self.key, "Accept": "application/json", "Content-Type": "application/json"}
+        request = urllib.request.Request(f"{self.url}/api/v3/{path}", data=data, headers=headers)
         try:
             with Jellyfin.opener.open(request, timeout=60) as response:
                 return json.loads(response.read())
@@ -122,6 +127,8 @@ def stable_id(*parts):
 
 def entry(kind, source_id, title, release, state, source, **extra):
     return {
+        # For asking about it later, see grab.py
+        "source": f"{kind}/{source_id}",
         "id": stable_id(kind, source_id),
         "kind": kind,
         "title": title,
@@ -163,6 +170,7 @@ def episode_entry(series, episode, queue, **extra):
         **extra,
     )
     result["overview"] = episode.get("overview") or None
+    result["source"] = f"episode/{series['id']}/{episode['id']}"
     return result
 
 
@@ -251,6 +259,7 @@ class Wanted:
         self.sonarr = sonarr
         self.radarr = radarr
         self.lock = threading.Lock()
+        self.grabs = Grabs(self)
         self.series, self.episode_queue, self.series_queue, self.calendar = {}, set(), set(), []
         self.films, self.film_queue = {}, set()
         self.state = {"sonarr": {"ok": None, "error": None}, "radarr": {"ok": None, "error": None}}
@@ -302,6 +311,18 @@ class Wanted:
         queue = self.radarr.queued("movieId")
         with self.lock:
             self.films, self.film_queue = films, queue
+
+    def now_downloading(self, kind, first, second):
+        """So that lists say so without waiting for the next refresh"""
+        with self.lock:
+            known, new = {
+                "film": (self.film_queue, first),
+                "episode": (self.episode_queue, second),
+            }.get(kind, (self.series_queue, first))
+            if new in known:
+                return
+            known.add(new)
+        self.libraries.clear()
 
     def status(self):
         return {
@@ -481,6 +502,7 @@ class Wanted:
             result["card"] = {
                 **first,
                 "id": stable_id("season", series["id"], number),
+                "source": f"season/{series['id']}/{number}",
                 "kind": "season",
                 "title": f"Season {number}" if number else "Specials",
                 "overview": series.get("overview") or None,
