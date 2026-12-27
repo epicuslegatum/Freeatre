@@ -231,7 +231,7 @@ fun WantedContent(
                 )
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.padding(top = 8.dp),
             ) {
                 if (canGrab) {
