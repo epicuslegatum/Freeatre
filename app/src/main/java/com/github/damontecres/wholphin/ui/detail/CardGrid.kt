@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -159,7 +160,8 @@ fun <T : CardGridItem> CardGrid(
     val zeroFocus = remember { FocusRequester() }
     var previouslyFocusedIndex by rememberSaveable { mutableIntStateOf(0) }
 
-    var alphabetFocus by remember { mutableStateOf(false) }
+    // Which card to focus after jumping to it, or a negative number for none
+    var jumpTarget by remember { mutableIntStateOf(-1) }
     val focusOn =
         remember {
             { index: Int ->
@@ -173,11 +175,12 @@ fun <T : CardGridItem> CardGrid(
 
     // Wait for a recomposition to focus
     val alphabetFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(alphabetFocus) {
-        if (alphabetFocus) {
+    LaunchedEffect(jumpTarget) {
+        if (jumpTarget >= 0) {
+            withFrameNanos {}
             alphabetFocusRequester.tryRequestFocus()
+            jumpTarget = -1
         }
-        alphabetFocus = false
     }
 
     val useBackToJump = true // uiConfig.preferences.interfacePreferences.scrollTopOnBack
@@ -250,7 +253,7 @@ fun <T : CardGridItem> CardGrid(
                         // Where it will rest, so that it doesn't have to move again
                         gridState.scrollToItem(jumpPosition, -restingPosition(gridState.visibleSize))
                         focusOn(jumpPosition)
-                        alphabetFocus = true
+                        jumpTarget = jumpPosition
                     }
                 }
             }
@@ -286,7 +289,7 @@ fun <T : CardGridItem> CardGrid(
                                     pager.getOrNull(newPosition)
                                     gridState.scrollToItem(newPosition, -restingPosition(gridState.visibleSize))
                                     focusOn(newPosition)
-                                    alphabetFocus = true
+                                    jumpTarget = newPosition
                                 }
                             }
                             return@onKeyEvent true
@@ -364,15 +367,15 @@ fun <T : CardGridItem> CardGrid(
                     ) {
                         items(pager.size) { index ->
                             val item = pager[index]
+                            val isJumpTarget = index == jumpTarget
                             val details =
-                                remember(index, item, cardWidthPx, columns) {
+                                remember(index, item, cardWidthPx, columns, isJumpTarget) {
                                     val mod =
                                         if ((index == currentFocusedIndex) or (currentFocusedIndex < 0 && index == 0)) {
                                             if (DEBUG) Timber.d("Adding firstFocus to focusedIndex $index")
                                             Modifier
                                                 .focusRequester(firstFocus)
                                                 .focusRequester(gridFocusRequester)
-                                                .focusRequester(alphabetFocusRequester)
                                         } else {
                                             Modifier
                                         }
@@ -396,6 +399,9 @@ fun <T : CardGridItem> CardGrid(
                                                 .ifElse(
                                                     index == 0,
                                                     Modifier.focusRequester(zeroFocus),
+                                                ).ifElse(
+                                                    isJumpTarget,
+                                                    Modifier.focusRequester(alphabetFocusRequester),
                                                 ).onFocusChanged { focusState ->
                                                     if (DEBUG) {
                                                         Timber.v(
