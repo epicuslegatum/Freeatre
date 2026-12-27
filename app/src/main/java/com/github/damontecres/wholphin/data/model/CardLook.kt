@@ -30,6 +30,9 @@ data class CardLook(
     val borderSelected: String = "#e0bc34",
     val borderWidth: Int = 3,
     val glow: Int = 40,
+    val glowColour: CardGlowType = CardGlowType.PICTURE,
+    /** How much of it goes away and comes back while a card stays selected */
+    val glowPulse: Int = 50,
     val cardGrow: Int = 8,
     val titleGrow: Int = 55,
     val speed: Int = 170,
@@ -42,6 +45,9 @@ data class CardLook(
     val tagPosition: Int = 4,
     val tagSpacing: Int = 5,
     val missing: Int = 20,
+    /** How strong the mist behind every page is */
+    val mist: Int = 35,
+    val mistSpeed: Int = 50,
 ) {
     /**
      * The companion checks these too, but a mistake there shouldn't be able to stop the app
@@ -56,6 +62,7 @@ data class CardLook(
             fadeEnd = fadeEnd.coerceIn(1, 100),
             borderWidth = borderWidth.coerceIn(0, 20),
             glow = glow.coerceIn(0, 100),
+            glowPulse = glowPulse.coerceIn(0, 100),
             cardGrow = cardGrow.coerceIn(0, 50),
             titleGrow = titleGrow.coerceIn(0, 200),
             speed = speed.coerceIn(0, 1000),
@@ -67,6 +74,8 @@ data class CardLook(
             tagPosition = tagPosition.coerceIn(0, 50),
             tagSpacing = tagSpacing.coerceIn(0, 50),
             missing = missing.coerceIn(0, 100),
+            mist = mist.coerceIn(0, 100),
+            mistSpeed = mistSpeed.coerceIn(0, 100),
         )
 }
 
@@ -78,6 +87,16 @@ enum class CardGradientType {
 
     @SerialName("same")
     SAME,
+}
+
+@Serializable
+enum class CardGlowType {
+    /** The same colour that the picture fades into, but brighter */
+    @SerialName("picture")
+    PICTURE,
+
+    @SerialName("border")
+    BORDER,
 }
 
 @Serializable

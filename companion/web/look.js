@@ -32,9 +32,10 @@ async function openLook() {
   const [data, items] = await Promise.all([api('GET', 'look/edit'), api('GET', 'look/examples')]);
   tweak = { ...data, sent: data.look, look: { ...data.look, ...tweak?.look }, items, picked: 2, close: innerWidth < 700 };
   const stage = el('div', { className: 'stage' });
+  const mist = el('canvas', { className: 'mist', width: 640, height: 360 });
   const screen = el('div', {
     className: 'screen', tabIndex: 0, role: 'group', 'aria-label': 'Preview. Use the arrow keys to move between cards', onkeydown: moveKey,
-  }, stage);
+  }, mist, stage);
   const zoom = el('button', { 'aria-pressed': String(tweak.close) }, 'Close up');
   zoom.addEventListener('click', () => {
     tweak.close = !tweak.close;
@@ -61,6 +62,7 @@ async function openLook() {
   );
   new ResizeObserver(placeStage).observe(screen);
   drawLook();
+  runMist(mist);
 }
 
 // ---- Controls ----
@@ -292,6 +294,7 @@ function card(item, look, { sample = null, onpick = null, pixels = SMALL } = {})
   }
   node = el('div', { className: `card${sample ? ' missing' : ''}` },
     el('div', { className: 'body' },
+      el('div', { className: 'halo' }),
       el('div', { className: 'solid' }, picture, el('div', { className: 'fade' }), el('div', { className: 'edge' })),
       el('div', { className: 'tags' }, ...tags)),
     title);
@@ -321,6 +324,60 @@ function isDark(image) {
     }
   }
   return seen > 0 && dark > seen * 0.85;
+}
+
+/** The same colour with this much light, the same way as Ambience.kt. Nearly black has no colour worth using */
+function lit(colour, light, fallback) {
+  const channels = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const most = Math.max(...channels);
+  if (most < 0.004) return fallback;
+  const seen = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  const scale = Math.min(light / Math.max(seen, 0.0001), 1 / most);
+  const white = Math.max(0, light - seen * scale);
+  return `#${channels.map((v) => Math.min(1, v * scale + white)).map((v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055))
+    .map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Roughly what Mist.kt draws, without bending it, in the colours of the selected card */
+function runMist(canvas) {
+  const context = canvas.getContext('2d');
+  const fog = el('img', { src: '/mist.webp' });
+  const sheets = [0.16, 0.08].map((light) => ({ light, colour: null, canvas: el('canvas', { width: 256, height: 256 }) }));
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let last = 0;
+  let time = 40;
+  const draw = (now) => {
+    if (!canvas.isConnected) return;
+    requestAnimationFrame(draw);
+    if (now - last < 30 || !fog.naturalWidth) return;
+    const { mist, mistSpeed } = tweak.look;
+    if (!still.matches) time += Math.min(now - last, 100) / 1000 * mistSpeed / 50;
+    last = now;
+    const { width, height } = canvas;
+    context.clearRect(0, 0, width, height);
+    if (!mist) return;
+    const side = Math.hypot(width, height) * 1.35;
+    const picked = view.querySelector('.card.on')?.style.getPropertyValue('--background') || '#000000';
+    sheets.forEach((sheet, i) => {
+      const colour = lit(picked, sheet.light, '#4a4560');
+      if (sheet.colour !== colour) {
+        sheet.colour = colour;
+        const paint = sheet.canvas.getContext('2d');
+        paint.globalCompositeOperation = 'copy';
+        paint.drawImage(fog, 0, 0, 256, 256);
+        paint.globalCompositeOperation = 'source-in';
+        paint.fillStyle = colour;
+        paint.fillRect(0, 0, 256, 256);
+      }
+      context.save();
+      context.globalAlpha = mist / 100 * 0.6;
+      context.translate(width / 2 + Math.sin(time * 0.19 + i) * 14, height / 2 + Math.cos(time * 0.16 + i) * 14);
+      context.rotate((i ? -1 : 1) * time * 0.02 + i * 2.1);
+      context.drawImage(sheet.canvas, -side / 2, -side / 2, side, side);
+      context.restore();
+    });
+  };
+  requestAnimationFrame(draw);
 }
 
 function setAll(node, values) {
@@ -374,7 +431,8 @@ function layOut(node, look, width) {
     border: look.border,
     selected: look.borderSelected,
     thickness: `${look.borderWidth}px`,
-    glow: `0 0 ${width * 0.12}px color-mix(in srgb, ${look.borderSelected} ${look.glow}%, transparent)`,
+    glow: `0 0 ${width * 0.12}px color-mix(in srgb, ${look.glowColour === 'picture' ? lit(background, 0.42, look.borderSelected) : look.borderSelected} ${look.glow}%, transparent)`,
+    breath: 1 - look.glowPulse / 100,
     grow: 1 + look.cardGrow / 100,
     speed: `${look.speed}ms`,
     tag: `${width * look.tagSize / 100}px`,
@@ -445,5 +503,5 @@ function placeStage() {
     x = keep(left + (tweak.picked % columns) * (width + spacing) + width / 2, SCREEN.width);
     y = keep(SCREEN.top + Math.floor(tweak.picked / columns) * (height + spacing) + height / 2, SCREEN.height);
   }
-  screen.firstChild.style.transform = `scale(${scale}) translate(${-x}px, ${-y}px)`;
+  screen.querySelector('.stage').style.transform = `scale(${scale}) translate(${-x}px, ${-y}px)`;
 }

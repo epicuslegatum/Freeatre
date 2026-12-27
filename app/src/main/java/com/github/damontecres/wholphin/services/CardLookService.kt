@@ -126,9 +126,9 @@ class CardLookService
         }
 
         /**
-         * Returns what the companion said, or null if it can't be reached
+         * Check for changes once. Returns what the companion said, or null if it can't be reached.
          */
-        private suspend fun refresh(): LookResponse? {
+        suspend fun refresh(): LookResponse? {
             val response = companionService.getLook() ?: return null
             val new =
                 try {
@@ -147,7 +147,7 @@ class CardLookService
     }
 
 @Serializable
-private data class LookResponse(
+data class LookResponse(
     val look: CardLook,
     /** Whether it's likely to change again soon */
     val changing: Boolean = false,

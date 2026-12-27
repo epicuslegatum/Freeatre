@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,12 +98,17 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.CardArtwork
 import com.github.damontecres.wholphin.data.model.CardArtworkPart
 import com.github.damontecres.wholphin.data.model.CardArtworks
+import com.github.damontecres.wholphin.data.model.CardGlowType
 import com.github.damontecres.wholphin.data.model.CardGradientType
 import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.data.model.CardPictureType
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
+import com.github.damontecres.wholphin.ui.ambience.LocalAmbience
+import com.github.damontecres.wholphin.ui.ambience.breath
+import com.github.damontecres.wholphin.ui.ambience.lit
 import com.github.damontecres.wholphin.ui.util.LocalInterfaceCustomization
+import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.api.ImageType
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -198,6 +205,22 @@ fun PosterCard(
             remember(picture, colors, look.gradient) {
                 parseColor(picture?.colour?.takeIf { look.gradient == CardGradientType.PICTURE }, colors.background)
             }
+        val glowColor =
+            remember(background, colors, look.glowColour) {
+                if (look.glowColour == CardGlowType.PICTURE) background.lit(GLOW_LIGHT, colors.borderSelected) else colors.borderSelected
+            }
+        val ambience = LocalAmbience.current
+        var settledAt by remember { mutableDoubleStateOf(Double.NaN) }
+        LaunchedEffect(focused, background, look.glowPulse > 0) {
+            if (focused) {
+                settledAt = Double.NaN
+                // So that passing over a card doesn't start anything
+                delay(look.speed + SETTLE_MS)
+                ambience.tint = background
+                settledAt = ambience.seconds
+                if (look.glowPulse > 0 && look.glow > 0) ambience.breathe()
+            }
+        }
         val framed = remember(picture) { picture?.part?.let { framePicture(it) } }
 
         Box(
@@ -208,8 +231,26 @@ fun PosterCard(
                         val scale = 1f + look.cardGrow / 100f * growth.value
                         scaleX = scale
                         scaleY = scale
-                    }.drawBehind { glow(colors.borderSelected, look, growth.value) },
+                    },
         ) {
+            if (look.glow > 0) {
+                Spacer(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // Only this changes, so it's drawn once
+                            val grown = growth.value
+                            alpha =
+                                if (grown <= 0f || settledAt.isNaN()) {
+                                    grown
+                                } else {
+                                    grown * breath(ambience.seconds - settledAt, look.glowPulse / 100f)
+                                }
+                            // Otherwise it's cut off at the card's edges
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                        }.drawBehind { glow(glowColor, look) },
+                )
+            }
             Box(
                 modifier =
                     Modifier
@@ -523,9 +564,7 @@ internal fun CardLook.titleWidth(ratio: Float): Float =
 private fun DrawScope.glow(
     color: Color,
     look: CardLook,
-    growth: Float,
 ) {
-    if (growth <= 0f || look.glow == 0) return
     val reach = size.width * .12f
     val step = reach / GLOW_STEPS
     val corner = size.width * look.corners / 100
@@ -534,7 +573,7 @@ private fun DrawScope.glow(
         val strength = 1f - (i + .5f) / GLOW_STEPS
         drawRoundRect(
             color = color,
-            alpha = look.glow / 100f * .6f * strength * strength * growth,
+            alpha = look.glow / 100f * .6f * strength * strength,
             topLeft = Offset(-out, -out),
             size = Size(size.width + out * 2, size.height + out * 2),
             cornerRadius = CornerRadius(corner + out),
@@ -544,6 +583,10 @@ private fun DrawScope.glow(
 }
 
 private const val GLOW_STEPS = 10
+
+/** How bright a glow is, whatever colour it is */
+private const val GLOW_LIGHT = .42f
+private const val SETTLE_MS = 350L
 
 private fun Modifier.fadeMissing(
     missing: Boolean,

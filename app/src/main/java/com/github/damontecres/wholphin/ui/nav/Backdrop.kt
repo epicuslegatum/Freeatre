@@ -66,6 +66,7 @@ fun Backdrop(
     enableTopScrim: Boolean = true,
     useExistingImageAsPlaceholder: Boolean = false,
     crossfadeDuration: Duration = 800.milliseconds,
+    behindImage: @Composable () -> Unit = {},
 ) {
     val backdrop by viewModel.backdropService.backdropFlow.collectAsStateWithLifecycle()
     Backdrop(
@@ -76,6 +77,7 @@ fun Backdrop(
         enableTopScrim = enableTopScrim,
         useExistingImageAsPlaceholder = useExistingImageAsPlaceholder,
         crossfadeDuration = crossfadeDuration,
+        behindImage = behindImage,
     )
 }
 
@@ -91,6 +93,7 @@ fun Backdrop(
     enableTopScrim: Boolean = true,
     useExistingImageAsPlaceholder: Boolean = false,
     crossfadeDuration: Duration = 800.milliseconds,
+    behindImage: @Composable () -> Unit = {},
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val baseBackgroundColor = MaterialTheme.colorScheme.background
@@ -102,6 +105,7 @@ fun Backdrop(
             modifier = modifier,
         )
     }
+    behindImage()
     if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
         Box(
             modifier = modifier.fillMaxSize(),

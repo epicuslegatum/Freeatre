@@ -27,11 +27,13 @@ CONTROLS = [
         ("borderSelected", "Border when selected", "#e0bc34"),
         ("borderWidth", "Border thickness", 3, 0, 10, "px"),
         ("glow", "Glow when selected", 40, 0, 100, "%"),
+        ("glowColour", "Glow colour", "picture", {"picture": "A colour from each picture", "border": "The same as the border"}),
     ]),
     ("Movement", [
         ("cardGrow", "Card grows by", 8, 0, 30, "%"),
         ("titleGrow", "Title grows by", 55, 0, 120, "%"),
         ("speed", "Time to grow", 170, 0, 600, "ms"),
+        ("glowPulse", "Glow breathes by", 50, 0, 100, "%"),
     ]),
     ("Title", [
         ("titleSize", "Size", 75, 30, 110, "%"),
@@ -46,6 +48,10 @@ CONTROLS = [
     ]),
     ("Missing and upcoming", [
         ("missing", "Visible", 20, 5, 100, "%"),
+    ]),
+    ("Mist behind every page", [
+        ("mist", "Strength", 35, 0, 100, "%"),
+        ("mistSpeed", "Speed", 50, 0, 100, "%"),
     ]),
 ]
 FLAT = {control[0]: control for _, controls in CONTROLS for control in controls}

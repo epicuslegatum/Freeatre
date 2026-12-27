@@ -27,6 +27,7 @@ FILES = {
     "/hidden.js": ("hidden.js", "text/javascript"),
     "/images.css": ("images.css", "text/css"),
     "/title.woff2": ("title.woff2", "font/woff2"),
+    "/mist.webp": ("mist.webp", "image/webp"),
 }
 RESTART_GAP = 15
 NOT_RUNNING = "The companion isn't responding"
