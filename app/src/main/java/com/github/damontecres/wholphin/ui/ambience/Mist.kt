@@ -30,7 +30,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -94,12 +93,12 @@ private class MistSheet(
     ) {
         val (width, height) = scope.size
         bendMist(points, index, time, width, height)
-        val opaque = color.copy(alpha = 1f).toArgb()
-        if (opaque != tint) {
-            tint = opaque
-            paint.colorFilter = PorterDuffColorFilter(opaque, PorterDuff.Mode.SRC_IN)
+        // The paint's own alpha is ignored for a mesh, so it has to be part of the color
+        val wanted = color.copy(alpha = (strength * MOST_ALPHA).coerceIn(0f, 1f)).toArgb()
+        if (wanted != tint) {
+            tint = wanted
+            paint.colorFilter = PorterDuffColorFilter(wanted, PorterDuff.Mode.SRC_IN)
         }
-        paint.alpha = (strength * MOST_ALPHA * 255).roundToInt().coerceIn(0, 255)
         scope.drawIntoCanvas {
             it.nativeCanvas.drawBitmapMesh(image, CELLS, CELLS, points, 0, null, 0, paint)
         }
