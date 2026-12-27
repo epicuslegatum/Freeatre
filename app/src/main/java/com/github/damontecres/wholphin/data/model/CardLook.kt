@@ -46,7 +46,7 @@ data class CardLook(
     val tagSpacing: Int = 5,
     val missing: Int = 20,
     /** How strong the mist behind every page is */
-    val mist: Int = 35,
+    val mist: Int = 50,
     val mistSpeed: Int = 50,
 ) {
     /**

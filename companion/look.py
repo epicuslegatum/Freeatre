@@ -50,7 +50,7 @@ CONTROLS = [
         ("missing", "Visible", 20, 5, 100, "%"),
     ]),
     ("Mist behind every page", [
-        ("mist", "Strength", 35, 0, 100, "%"),
+        ("mist", "Strength", 50, 0, 100, "%"),
         ("mistSpeed", "Speed", 50, 0, 100, "%"),
     ]),
 ]
