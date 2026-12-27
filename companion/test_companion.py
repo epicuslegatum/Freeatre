@@ -22,6 +22,7 @@ from unittest import mock
 from PIL import Image
 
 import art
+import colours
 import common
 import front
 import hidden
@@ -66,6 +67,9 @@ class FakeJellyfin(BaseHTTPRequestHandler):
     USER, PLAYLIST, SONGS = new_id(1), new_id(2), new_id(3)
     OTHER = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     other_prefs = {}
+    folders, kid = [], {}
+    # Items in a library that only the other person has
+    apart = {}
     remote, posted = {}, []
     image = b"RIFF\x00\xff"
 
@@ -115,6 +119,8 @@ class FakeJellyfin(BaseHTTPRequestHandler):
             if body != {"Username": "ry", "Pw": "secret"}:
                 return self.reply(401)
             return self.reply(200, {"AccessToken": "good", "User": {"Id": self.USER, "Name": "ry"}})
+        if path.startswith("/Items/") and "/Images/" in path and "Token=" not in self.headers.get("Authorization", ""):
+            return self.reply(200, png(300, 100) if "Logo" in path else jpeg(400, 600), "image/jpeg")
         if 'Token="good"' not in self.headers.get("Authorization", ""):
             return self.reply(401)
         parts = path.strip("/").split("/")
@@ -132,8 +138,10 @@ class FakeJellyfin(BaseHTTPRequestHandler):
             type(self).prefs = body
             return self.reply(204)
         if path == "/Users":
-            others = [{"Id": self.OTHER, "Name": "kid"}, {"Id": new_id(99), "Name": "gone", "Policy": {"IsDisabled": True}}]
-            return self.reply(200, [{"Id": self.USER, "Name": "ry"}, *others])
+            others = [{"Id": self.OTHER, "Name": "kid", "Policy": self.kid}, {"Id": new_id(99), "Name": "gone", "Policy": {"IsDisabled": True}}]
+            return self.reply(200, [{"Id": self.USER, "Name": "ry", "Policy": self.policy}, *others])
+        if path == "/Library/VirtualFolders":
+            return self.reply(200, self.folders)
         if path == "/Users/Me":
             return self.reply(200, {"Id": self.USER, "Name": "ry", "Policy": self.policy})
         if path == f"/Items/{self.TV}":
@@ -153,6 +161,11 @@ class FakeJellyfin(BaseHTTPRequestHandler):
             if "format" in query:
                 return self.reply(200, png(300, 100) if parts[3] == "Logo" else jpeg(400, 600), "image/x")
             return self.reply(200, self.image, "image/webp" if parts[3] == "Logo" else "text/html")
+        if parts[0] == "Items" and parts[1:2] and parts[1] in self.apart and 'Token="kid"' not in self.headers.get("Authorization", ""):
+            return self.reply(404)
+        if path == "/Items" and query.get("userId") == self.OTHER:
+            assert self.policy.get("IsAdministrator")
+            return self.reply(200, {"Items": list(self.apart.values())})
         if path == "/Items":
             if query["includeItemTypes"] == "Playlist":
                 found = [
@@ -712,7 +725,7 @@ class LookTest(CompanionTest):
         FakeJellyfin.policy = {"IsAdministrator": True}
 
     def test_changing_it(self):
-        self.assertEqual((look.DEFAULT, False), tuple(self.call("GET", "/api/look")[1][k] for k in ("look", "changing")))
+        self.assertEqual(({**look.DEFAULT, "height": 169, "fadeEnd": 88}, False), tuple(self.call("GET", "/api/look")[1][k] for k in ("look", "changing")))
         self.assertEqual(200, self.call("PUT", "/api/look", {"look": {**look.DEFAULT, "columns": 12, "border": "#ffffff"}})[0])
         now = self.call("GET", "/api/look")[1]
         self.assertEqual((12, "#ffffff", True), (now["look"]["columns"], now["look"]["border"], now["changing"]))
@@ -1066,10 +1079,73 @@ class ArtTest(CompanionTest):
         self.assertEqual(404, self.call("PUT", f"/api/art/item/{new_id(77)}", {"picture": good})[0])
         self.assertEqual(404, self.call("GET", "/api/art/file/" + "a" * 32 + ".jpg")[0])
 
+    def test_libraries_that_only_others_have(self):
+        kids, own = new_id(60), new_id(61)
+        cartoon = new_id(600)
+        FakeJellyfin.policy = {"IsAdministrator": True, "EnabledFolders": [own]}
+        self.addCleanup(setattr, FakeJellyfin, "folders", [])
+        self.addCleanup(setattr, FakeJellyfin, "kid", {})
+        self.addCleanup(setattr, FakeJellyfin, "apart", {})
+        FakeJellyfin.folders = [
+            {"Name": "Films", "ItemId": own, "CollectionType": "movies"},
+            {"Name": "Kids", "ItemId": kids, "CollectionType": "movies"},
+            {"Name": "Songs", "ItemId": new_id(62), "CollectionType": "music"},
+        ]
+        FakeJellyfin.kid = {"EnabledFolders": [kids], "MaxParentalRating": 7}
+        FakeJellyfin.apart = {cartoon: {"Id": cartoon, "Type": "Movie", "Name": "Cartoon", "ProviderIds": {"Tmdb": "600"}}}
+        page = self.call("GET", "/api/art/list")[1]
+        self.assertEqual([("Films", True, True, ["ry"]), ("Kids", False, False, ["kid"])], [(v["name"], v["mine"], v["on"], v["people"]) for v in page["libraries"]])
+        self.assertNotIn(cartoon, [i["id"] for i in page["items"]])
+        self.assertEqual(404, self.call("GET", f"/api/art/item/{cartoon}")[0])
+        self.assertEqual(400, self.call("PUT", "/api/art/libraries", {"libraries": [new_id(62)]})[0])
+        self.assertEqual(200, self.call("PUT", "/api/art/libraries", {"libraries": [kids]})[0])
+        self.assertEqual([cartoon], [i["id"] for i in self.call("GET", "/api/art/list")[1]["items"]])
+        # Jellyfin won't look for images of it for someone who doesn't have it, so that isn't tried
+        self.assertNotIn("film-tmdb-600", self.art.waiting)
+        details = self.call("GET", f"/api/art/item/{cartoon}")[1]
+        self.assertIn("as kid first", details["problem"])
+        self.assertEqual(0.6667, details["jellyfin"]["poster"]["ratio"])
+        self.assertEqual(200, self.call("PUT", f"/api/art/item/{cartoon}", {"picture": details["jellyfin"]["poster"]})[0])
+        self.assertEqual([kids], self.create().shown[FakeJellyfin.USER])
+        # Everyone's TV still only gets what they have
+        self.assertNotIn(cartoon, self.call("GET", "/api/art")[1]["items"])
+        # Someone who has it can, until they sign out
+        self.art.people[FakeJellyfin.OTHER] = common.Jellyfin(worker.WorkerHandler.jellyfin_url, "gone", FakeJellyfin.OTHER)
+        self.assertIn("as kid first", self.call("GET", f"/api/art/item/{cartoon}")[1]["problem"])
+        self.assertNotIn(FakeJellyfin.OTHER, self.art.people)
+        # Back to their own
+        self.call("PUT", "/api/art/libraries", {"libraries": [own]})
+        self.assertEqual({}, self.art.shown)
+        self.assertIn(self.film, [i["id"] for i in self.call("GET", "/api/art/list")[1]["items"]])
+
+    @unittest.skipUnless(sizes.AVAILABLE, "Needs Pillow")
+    def test_colours(self):
+        def file(color):
+            out = io.BytesIO()
+            sizes.Image.new("RGB", (200, 300), color).save(out, "JPEG", quality=95)
+            return base64.b64encode(out.getvalue()).decode()
+
+        picture = self.call("POST", "/api/art/upload", {"data": file("#e08020")})[1]
+        red, green, blue = bytes.fromhex(picture["colour"][1:])
+        self.assertTrue(red > green > blue and red < 110, picture)
+        self.call("PUT", f"/api/art/item/{self.film}", {"picture": picture})
+        self.assertEqual(picture["colour"], self.call("GET", "/api/art")[1]["items"][self.film]["p"]["colour"])
+        # Also for those from before there were any
+        self.art.colours = {}
+        self.art.find_colours()
+        self.assertEqual({picture["file"]: picture["colour"]}, self.create().colours)
+        # Jellyfin's own come from what it already knows
+        self.call("PUT", f"/api/art/item/{self.film}", {})
+        FakeJellyfin.library[self.film]["ImageBlurHashes"] = {"Primary": {"tag": "LEHV6nWB2yk8pyo0adR*.7kCMdnj"}, "Backdrop": {"tag": "bad"}}
+        worker.WorkerHandler.wanted.people.clear()
+        self.assertEqual(["Primary"], list(self.call("GET", "/api/art")[1]["items"][self.film]["g"]))
+        for color in ((1, 1, 1), (0, 0, 1), (1, 0.9, 0), (0, 0, 0)):
+            self.assertLessEqual(max(bytes.fromhex(colours.dark(*color)[1:])), 105)
+
     def test_only_administrators(self):
         FakeJellyfin.policy = {}
         self.assertEqual(200, self.call("GET", "/api/art")[0])
-        for call in (("GET", "/api/art/list"), ("GET", f"/api/art/item/{self.film}"), ("PUT", f"/api/art/item/{self.film}", {}),
+        for call in (("GET", "/api/art/list"), ("PUT", "/api/art/libraries", {}), ("GET", f"/api/art/item/{self.film}"), ("PUT", f"/api/art/item/{self.film}", {}),
                      ("POST", "/api/art/fetch", {}), ("POST", "/api/art/upload", {}), ("POST", "/api/art/link", {})):  # fmt: skip
             self.assertEqual(403, self.call(*call)[0], call)
 

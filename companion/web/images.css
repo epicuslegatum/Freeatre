@@ -21,11 +21,13 @@
 .tabs [aria-selected=true] { color: var(--ticket); font-weight: 600; }
 .tabs [aria-selected=true]::after { transform: none; }
 .tabs button:focus-visible { outline-offset: -3px; }
-.framing, .own { justify-content: center; margin: .75rem 0; }
-.framing { flex-wrap: nowrap; }
-.framing input[type=range] { flex: 1; min-width: 4rem; max-width: 24rem; padding: 0; border: 0; background: none; accent-color: var(--lamp); }
+.own { justify-content: center; margin: .75rem 0; }
+.framing { display: grid; grid-template-columns: auto 1fr 5.5rem auto auto; align-items: center; gap: .25rem .75rem; max-width: 36rem; margin: .75rem auto; }
+.framing button { grid-area: 1 / 5 / span 3; }
+.framing input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--lamp); min-width: 0; }
+.framing input[type=number] { padding: .25rem .5rem; min-height: 2.25rem; }
 .framing input:disabled { opacity: .4; }
-.framing > svg { color: var(--dust); }
+.libraries small { display: block; }
 .finder [aria-pressed=true] { background: var(--ticket); color: var(--velvet); }
 .choices h2, .choices p { margin: 1.25rem auto .75rem; text-align: center; }
 /* Whole columns in the middle, with the last row lined up under the others */

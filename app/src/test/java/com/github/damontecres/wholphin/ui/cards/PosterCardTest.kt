@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.cards
 
+import androidx.compose.ui.graphics.Color
 import com.github.damontecres.wholphin.data.model.CardArtwork
 import com.github.damontecres.wholphin.data.model.CardArtworkPart
 import com.github.damontecres.wholphin.data.model.CardArtworks
@@ -24,9 +25,9 @@ class PosterCardTest {
     @Test
     fun `Fades before the picture ends`() {
         val look = CardLook()
-        assertEquals(.4f to .7f, look.fadeRange(true))
+        assertEquals(.4f to .88f, look.fadeRange(true))
         val (start, end) = look.fadeRange(false)
-        assertEquals(150f / 166, end, .001f)
+        assertEquals(150f / 169, end, .001f)
         assertEquals(end - .2f, start, .001f)
         // Never the wrong way around
         for (height in listOf(100, 166, 250)) {
@@ -57,7 +58,7 @@ class PosterCardTest {
                     assertTrue(about, framed.left <= 0f && framed.left + framed.width >= .999f)
                     assertTrue(about, framed.top <= 0f && framed.bottom >= .899f)
                     val (start, end) = CardLook().fadeRange(true, framed.bottom)
-                    assertTrue(about, start < end && end <= framed.bottom / 1.66f + .001f)
+                    assertTrue(about, start < end && end <= framed.bottom / 1.69f + .001f)
                 }
             }
         }
@@ -79,6 +80,22 @@ class PosterCardTest {
         assertEquals(listOf("BACKDROP" to false, poster), pick(CardPictureType.BACKDROP, found))
         assertEquals(listOf(poster), pick(CardPictureType.POSTER, found))
         assertEquals(listOf("a.jpg" to false, poster), pick(CardPictureType.POSTER, chosen))
+    }
+
+    @Test
+    fun `Fades into a colour that goes with the picture that's used`() {
+        val artwork = CardArtwork(CardArtworkPart("a.jpg", colour = "#102030"), colours = mapOf("Primary" to "#302010"))
+
+        fun colours(
+            type: CardPictureType,
+            artwork: CardArtwork?,
+        ) = choosePictures(type, artwork, { it.file }, { it.name }).map { it.colour }
+
+        assertEquals(listOf("#102030", "#302010"), colours(CardPictureType.CLEAN, artwork))
+        assertEquals(listOf(null, "#302010"), colours(CardPictureType.BACKDROP, artwork))
+        assertEquals(listOf(null), colours(CardPictureType.CLEAN, null))
+        assertEquals(Color(0xFF102030), parseColor("#102030", Color.Black))
+        for (bad in listOf(null, "", "#12", "#gggggg")) assertEquals(Color.Red, parseColor(bad, Color.Red))
     }
 
     @Test

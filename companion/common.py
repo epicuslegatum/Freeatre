@@ -10,7 +10,7 @@ import uuid
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.10"
+VERSION = "0.11"
 MAX_BODY = 2 * 1024 * 1024
 MAX_UPLOAD = 30 * 1024 * 1024
 # The most to read from someone before checking that they're signed in

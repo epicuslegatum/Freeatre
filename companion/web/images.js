@@ -24,7 +24,7 @@ const isImageDirty = () => frameEditor !== null && JSON.stringify(frameEditor.ch
 async function openImages() {
   frameEditor = null;
   const [data, { look }] = await Promise.all([api('GET', 'art/list'), api('GET', 'look/edit')]);
-  Object.assign(gallery, data, { look });
+  Object.assign(gallery, data, { look: shape(look) });
   const search = el('input', { type: 'search', placeholder: 'Find a film or show', 'aria-label': 'Find a film or show', value: gallery.search });
   search.addEventListener('input', () => { gallery.search = search.value; gallery.shown = PAGE; drawGallery(); });
   const filters = Object.entries(FILTERS).map(([key, [label]]) => el('button', {
@@ -40,13 +40,39 @@ async function openImages() {
       el('button', { className: 'plain', title: 'Back', 'aria-label': 'Back', onclick: () => { location.hash = ''; } }, icon('back')),
       el('h1', {}, 'Images')),
     note,
-    el('div', { className: 'bar finder' }, search, ...filters),
+    el('div', { className: 'bar finder' }, search, ...filters, data.libraries.length > 1 ? el('button', { onclick: chooseLibraries }, 'Libraries…') : null),
     el('div', { className: 'gallery' }),
     el('button', { className: 'more', onclick: () => { gallery.shown += PAGE; drawGallery(); } }, 'Show more'),
     el('p', { className: 'quiet credit' }, 'Images are from TMDB, found by Jellyfin.'),
   ].filter(Boolean));
   drawGallery();
   scrollTo(0, gallery.scroll);
+}
+
+/** So that an administrator can work on libraries that only other people have */
+function chooseLibraries() {
+  const boxes = gallery.libraries.map((library) => el('label', { className: 'switch' },
+    el('input', { type: 'checkbox', name: library.id, checked: library.on }),
+    el('span', {}, library.name, library.mine ? null : el('small', { className: 'quiet' }, `Only for ${library.people.join(', ')}`))));
+  const button = el('button', { className: 'main' }, 'Show these');
+  openDialog(el('form', {
+    className: 'libraries',
+    onsubmit: (event) => {
+      event.preventDefault();
+      run(button, async () => {
+        const libraries = [...event.target.querySelectorAll('input:checked')].map((box) => box.name);
+        await api('PUT', 'art/libraries', { libraries });
+        gallery.shown = PAGE;
+        gallery.scroll = 0;
+        await openImages();
+        dialog.close();
+      });
+    },
+  },
+  el('h2', {}, 'Libraries to show here'),
+  el('p', { className: 'quiet' }, "This doesn't change what anyone sees on the TV."),
+  ...boxes,
+  el('div', { className: 'bar' }, closeButton(), button)));
 }
 
 function drawGallery() {
@@ -79,7 +105,7 @@ async function openImage(id) {
   const [details, { look }] = await Promise.all([api('GET', `art/item/${id}`), api('GET', 'look/edit')]);
   const { p, t, c = [] } = details.art;
   const choice = { picture: c.includes('p') ? p : null, title: c.includes('t') ? t : null };
-  frameEditor = { ...details, look, choice, saved: JSON.stringify(choice), tab: null, part: 'picture', grown: false };
+  frameEditor = { ...details, details: details.art, look: shape(look), choice, saved: JSON.stringify(choice), tab: null, part: 'picture', grown: false };
   // Straight away, rather than waiting for its turn
   if (!frameEditor.found.picture && details.options.clean.length) {
     frameEditor.found.picture = await api('POST', 'art/fetch', { kind: 'picture', path: details.options.clean[0].path }).catch(() => null);
@@ -109,6 +135,8 @@ async function openImage(id) {
   new ResizeObserver(sizeStrip).observe(strip);
   drawImage();
   showTab(pictureTab());
+  // Its shape decides how far it can move
+  view.querySelector('.strip').addEventListener('load', drawImageState, true);
 }
 
 function leaveImage() {
@@ -137,7 +165,7 @@ async function saveImage(button) {
 function editedItem() {
   const { id, name, year, choice, found } = frameEditor;
   const art = { p: choice.picture ?? found.picture ?? undefined, t: choice.title ?? found.title ?? undefined };
-  return { id, name, year, art: { ...art, c: [...(choice.picture ? ['p'] : []), ...(choice.title ? ['t'] : [])] } };
+  return { id, name, year, art: { ...art, g: frameEditor.details.g, c: [...(choice.picture ? ['p'] : []), ...(choice.title ? ['t'] : [])] } };
 }
 
 /** Which tab the card's picture belongs to */
@@ -172,10 +200,20 @@ function drawImageState() {
   const { choice } = frameEditor;
   view.querySelector('.state').textContent = dirty ? 'Not saved yet' : choice.picture || choice.title ? 'Changed by you' : 'Automatic';
   view.querySelector('.save').disabled = !dirty;
-  const slider = view.querySelector('.framing input');
-  if (!slider) return;
   const now = currentFrame();
-  slider.disabled = !now;
+  if (!view.querySelector('.framing')) return;
+  const limits = now && positionLimits();
+  for (const [name, { get, range }] of Object.entries(FRAMING)) {
+    const [low, high] = now ? range(limits) : [0, 0];
+    for (const input of view.querySelectorAll(`.framing [name=${name}]`)) {
+      // Such as moving a picture sideways when it only just fits
+      input.disabled = !now || high - low < 0.05;
+      input.min = low;
+      input.max = high;
+      // Not while it's being typed
+      if (document.activeElement !== input || input.type === 'range') input.value = now ? get(now) : '';
+    }
+  }
   view.querySelector('.framing button').disabled = !now;
   const unused = view.querySelector('.unused');
   unused.hidden = now !== null;
@@ -184,7 +222,6 @@ function drawImageState() {
     title: 'The card has no floating title. Pick one to add it.',
     backdrop: 'The card is using a poster. Pick a backdrop to use that instead.',
   }[frameEditor.tab];
-  if (now && document.activeElement !== slider) slider.value = zoomSlider(now.zoom);
 }
 
 function sizeStrip() {
@@ -203,6 +240,26 @@ function sizeStrip() {
 }
 
 // ---- Moving and zooming ----
+
+const percent = (value) => Math.round(value * 10) / 10 || 0;
+/** The controls for where an image is, as percentages of the card's width */
+const FRAMING = {
+  zoom: { label: 'Size', get: (now) => percent(now.zoom * 100), set: (value) => zoomTo(value / 100), range: () => zoomLimits().map((v) => percent(v * 100)) },
+  x: { label: 'X', get: (now) => percent(now.x * 100), set: (value) => positionAt({ x: value / 100 }), range: ({ x }) => x.map((v) => percent(v * 100)) },
+  y: { label: 'Y', get: (now) => percent(now.y * 100), set: (value) => positionAt({ y: value / 100 }), range: ({ y }) => y.map((v) => percent(v * 100)) },
+};
+
+function framingControl([name, { label, set }]) {
+  const slider = el('input', { type: 'range', name, step: 0.1, 'aria-label': label, oninput: () => set(slider.valueAsNumber) });
+  const number = el('input', { type: 'number', name, step: 0.1, 'aria-label': `${label}, %` });
+  number.addEventListener('change', () => {
+    if (!Number.isNaN(number.valueAsNumber)) set(Math.min(Number(number.max), Math.max(Number(number.min), number.valueAsNumber)));
+    number.blur();
+    drawImageState();
+  });
+  number.addEventListener('keydown', (event) => { if (event.key === 'Enter') number.blur(); });
+  return [el('span', {}, label), slider, number, el('span', { className: 'quiet' }, '%')];
+}
 
 /** Where this tab's image is now, or null if the card isn't using one */
 function currentFrame() {
@@ -238,27 +295,33 @@ async function setFrame(change) {
   drawImageState();
 }
 
-function moveBy(x, y) {
+const pictureShape = () => {
+  const { naturalWidth, naturalHeight } = frameEditor.card.querySelector('.solid img');
+  return naturalWidth / naturalHeight || 2 / 3;
+};
+
+/** How far it can go each way, in card widths. A picture can't leave a gap at the top or sides */
+function positionLimits() {
+  if (frameEditor.part === 'title') return { x: [-1, 1], y: [-1.6, 1] };
+  const [low, high] = [-9, 9].map((far) => frame({ ...currentFrame(), x: far, y: far }, pictureShape()));
+  return { x: [low.x, high.x], y: [low.y, high.y] };
+}
+
+function positionAt(change) {
   const now = currentFrame();
   if (!now) return;
-  if (frameEditor.part === 'title') {
-    setFrame({ x: Math.max(-1, Math.min(1, now.x + x)), y: Math.max(-1.6, Math.min(1, now.y + y)) });
-    return;
-  }
-  const { naturalWidth, naturalHeight } = frameEditor.card.querySelector('.solid img');
+  const { x, y } = positionLimits();
+  const within = ([low, high], value) => Math.max(low, Math.min(high, value));
   // As it ends up, so that dragging past an edge doesn't have to be undone
-  const framed = frame({ ...now, x: now.x + x, y: now.y + y }, naturalWidth / naturalHeight || 2 / 3);
-  setFrame({ x: framed.x, y: framed.y, zoom: framed.zoom });
+  setFrame({ x: within(x, change.x ?? now.x), y: within(y, change.y ?? now.y), zoom: now.zoom });
 }
+
+const moveBy = (x, y) => { const now = currentFrame(); if (now) positionAt({ x: now.x + x, y: now.y + y }); };
 
 const zoomLimits = () => {
   if (frameEditor.part === 'title') return [0.4, 2.5];
-  const { naturalWidth, naturalHeight } = frameEditor.card.querySelector('.solid img');
-  return [frame({ x: 0, y: 0, zoom: 0 }, naturalWidth / naturalHeight || 2 / 3).least, 4];
+  return [frame({ x: 0, y: 0, zoom: 0 }, pictureShape()).least, 4];
 };
-// Each step of the slider makes the same difference
-const sliderZoom = (value) => { const [low, high] = zoomLimits(); return low * (high / low) ** (value / 100); };
-const zoomSlider = (zoom) => { const [low, high] = zoomLimits(); return Math.log(zoom / low) / Math.log(high / low) * 100; };
 
 function zoomTo(value) {
   const now = currentFrame();
@@ -268,7 +331,7 @@ function zoomTo(value) {
   // Around the middle of the card, not of the picture
   const by = frameEditor.part === 'picture' ? zoom / now.zoom : 1;
   setFrame({ zoom, x: now.x * by, y: now.y * by });
-  if (frameEditor.part === 'picture') moveBy(0, 0);
+  if (frameEditor.part === 'picture') positionAt({});
 }
 
 function startFraming(event) {
@@ -338,7 +401,6 @@ function showTab(tab) {
     button.tabIndex = button.name === tab ? 0 : -1;
   }
   const { options, jellyfin, problem } = frameEditor;
-  const zoom = el('input', { type: 'range', min: 0, max: 100, 'aria-label': 'Zoom', oninput: () => zoomTo(sliderZoom(zoom.valueAsNumber)) });
   const thumbs = (children) => el('div', { className: `thumbs ${tab}s` }, ...children);
   const group = (title, children) => (children.length ? [el('h2', {}, title), thumbs(children)] : []);
   const only = (children) => (children.length ? thumbs(children) : el('p', { className: 'quiet' }, 'None were found. You can upload one or use a link.'));
@@ -348,7 +410,7 @@ function showTab(tab) {
   const box = view.querySelector('.choices');
   box.setAttribute('aria-labelledby', `tab-${tab}`);
   box.replaceChildren(...[
-    el('div', { className: 'bar framing' }, icon('small'), zoom, icon('large'),
+    el('div', { className: 'framing' }, ...Object.entries(FRAMING).flatMap(framingControl),
       el('button', { className: 'plain', title: 'Put back in the middle', 'aria-label': 'Put back in the middle', onclick: () => { setFrame({ x: 0, y: 0, zoom: 1 }); } }, icon('restart'))),
     el('p', { className: 'quiet unused' }),
     problem ? el('p', { className: 'error' }, `${problem}.`) : null,

@@ -15,14 +15,17 @@ import org.jellyfin.sdk.model.serializer.UUIDSerializer
 data class CardLook(
     val columns: Int = 8,
     val spacing: Int = 28,
-    val height: Int = 166,
+    /** The companion works this out, so that there's just enough space below the picture for the tags */
+    val height: Int = 169,
     val corners: Int = 4,
     val picture: CardPictureType = CardPictureType.CLEAN,
+    val gradient: CardGradientType = CardGradientType.PICTURE,
+    /** For when [gradient] is the same for all, or there isn't a colour from the picture */
     val background: String = "#000000",
     /** Percentage of the card's height */
     val fadeStart: Int = 40,
-    /** Percentage of the card's height */
-    val fadeEnd: Int = 70,
+    /** Percentage of the card's height, which the companion works out to be where the picture ends */
+    val fadeEnd: Int = 88,
     val border: String = "#8a7320",
     val borderSelected: String = "#e0bc34",
     val borderWidth: Int = 3,
@@ -65,6 +68,16 @@ data class CardLook(
             tagSpacing = tagSpacing.coerceIn(0, 50),
             missing = missing.coerceIn(0, 100),
         )
+}
+
+@Serializable
+enum class CardGradientType {
+    /** A colour from each picture, which the companion finds */
+    @SerialName("picture")
+    PICTURE,
+
+    @SerialName("same")
+    SAME,
 }
 
 @Serializable
@@ -121,6 +134,8 @@ data class CardArtwork(
     @SerialName("t") val title: CardArtworkPart? = null,
     /** The names of those that someone chose, rather than being found automatically */
     @SerialName("c") val chosen: List<String> = listOf(),
+    /** Colours for Jellyfin's own images, by their type */
+    @SerialName("g") val colours: Map<String, String> = mapOf(),
 ) {
     val pictureChosen get() = picture != null && "p" in chosen
     val titleChosen get() = title != null && "t" in chosen
@@ -129,6 +144,7 @@ data class CardArtwork(
 /**
  * @param use for titles without a file: words to write it, or none
  * @param x how far it's been moved, as a part of the card's width
+ * @param colour for a picture to fade into
  */
 @Serializable
 data class CardArtworkPart(
@@ -138,4 +154,5 @@ data class CardArtworkPart(
     val x: Float = 0f,
     val y: Float = 0f,
     val zoom: Float = 1f,
+    val colour: String? = null,
 )

@@ -96,6 +96,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.CardArtwork
 import com.github.damontecres.wholphin.data.model.CardArtworkPart
 import com.github.damontecres.wholphin.data.model.CardArtworks
+import com.github.damontecres.wholphin.data.model.CardGradientType
 import com.github.damontecres.wholphin.data.model.CardLook
 import com.github.damontecres.wholphin.data.model.CardPictureType
 import com.github.damontecres.wholphin.ui.FontAwesome
@@ -193,6 +194,10 @@ fun PosterCard(
         var attempt by remember(pictures) { mutableIntStateOf(0) }
         val picture = pictures.getOrNull(attempt)
         val floating = item != null && widthPx > 0 && picture?.hasTitle != true
+        val background =
+            remember(picture, colors, look.gradient) {
+                parseColor(picture?.colour?.takeIf { look.gradient == CardGradientType.PICTURE }, colors.background)
+            }
         val framed = remember(picture) { picture?.part?.let { framePicture(it) } }
 
         Box(
@@ -216,11 +221,11 @@ fun PosterCard(
                                 alpha = lerp(resting, max(resting, LANDED_ALPHA), growth.value)
                                 compositingStrategy = CompositingStrategy.Offscreen
                             }
-                        }.background(colors.background)
+                        }.background(background)
                         .drawWithCache {
                             val fade =
                                 Brush.verticalGradient(
-                                    *look.fadeStops(floating, framed?.bottom ?: PICTURE_HEIGHT, colors.background),
+                                    *look.fadeStops(floating, framed?.bottom ?: PICTURE_HEIGHT, background),
                                 )
                             val stroke = look.borderWidth / 2f * density
                             val corner = CornerRadius(max(0f, size.width * look.corners / 100 - stroke / 2))
@@ -295,8 +300,8 @@ fun PosterCard(
                 beside = beside,
                 focused = focused,
                 growth = growth,
-                shadow = colors.background,
-                onDark = colors.background.luminance() < .2f,
+                shadow = background,
+                onDark = background.luminance() < .2f,
             )
         }
         // Invisible, and never grows. Whatever scrolls the page follows this, so it would jump if this moved.
@@ -391,11 +396,13 @@ fun CardArtworks.allUrls(
 
 /**
  * @param hasTitle whether it's printed on it
+ * @param colour for it to fade into, if that's known
  * @param part how to frame it, or null to fill the space
  */
 internal data class CardPicture(
     val url: String,
     val hasTitle: Boolean,
+    val colour: String? = null,
     val part: CardArtworkPart? = null,
 )
 
@@ -408,12 +415,12 @@ internal fun choosePictures(
     buildList {
         val part = artwork?.picture
         if (part != null && (artwork.pictureChosen || type == CardPictureType.CLEAN)) {
-            fileUrl(part)?.let { add(CardPicture(it, false, part)) }
+            fileUrl(part)?.let { add(CardPicture(it, false, part.colour, part)) }
         }
         if (type == CardPictureType.BACKDROP) {
-            jellyfinUrl(ImageType.BACKDROP)?.let { add(CardPicture(it, false)) }
+            jellyfinUrl(ImageType.BACKDROP)?.let { add(CardPicture(it, false, artwork?.colours?.get("Backdrop"))) }
         }
-        jellyfinUrl(ImageType.PRIMARY)?.let { add(CardPicture(it, true)) }
+        jellyfinUrl(ImageType.PRIMARY)?.let { add(CardPicture(it, true, artwork?.colours?.get("Primary"))) }
     }
 
 /**
@@ -463,20 +470,21 @@ private fun Modifier.framed(picture: FramedPicture) =
 private class LookColors(
     look: CardLook,
 ) {
-    val background = parse(look.background, Color.Black)
-    val border = parse(look.border, Color.DarkGray)
-    val borderSelected = parse(look.borderSelected, Color.White)
-
-    private fun parse(
-        text: String,
-        default: Color,
-    ): Color =
-        text
-            .removePrefix("#")
-            .takeIf { it.length == 6 }
-            ?.toLongOrNull(16)
-            ?.let { Color(0xFF000000 or it) } ?: default
+    val background = parseColor(look.background, Color.Black)
+    val border = parseColor(look.border, Color.DarkGray)
+    val borderSelected = parseColor(look.borderSelected, Color.White)
 }
+
+/** From #RRGGBB */
+internal fun parseColor(
+    text: String?,
+    default: Color,
+): Color =
+    text
+        ?.removePrefix("#")
+        ?.takeIf { it.length == 6 }
+        ?.toLongOrNull(16)
+        ?.let { Color(0xFF000000 or it) } ?: default
 
 /**
  * Where the picture fades into the background. Posters have a title near the bottom, so they only fade at the very end.

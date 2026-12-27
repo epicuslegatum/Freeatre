@@ -61,6 +61,7 @@ class WorkerHandler(Handler):
             ("PUT", "/api/look/saved"): lambda: self.looks.set_saved(jellyfin, body),
             ("GET", "/api/art"): lambda: self.art.for_tv(jellyfin),
             ("GET", "/api/art/list"): lambda: self.art.for_page(jellyfin),
+            ("PUT", "/api/art/libraries"): lambda: self.art.set_libraries(jellyfin, body),
             ("POST", "/api/art/fetch"): lambda: self.art.fetch(jellyfin, body),
             ("POST", "/api/art/link"): lambda: self.art.link(jellyfin, body),
             ("POST", "/api/art/upload"): lambda: self.art.upload(jellyfin, body),

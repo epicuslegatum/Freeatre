@@ -5,7 +5,7 @@ Runs on the home server alongside Jellyfin. It needs Python 3, and Pillow (Debia
 - A web page for building watch orders on a phone or PC
 - Tells the TV app what Sonarr and Radarr are still looking for, so that it can show faded cards for them. It reads from them every 15 minutes. Jellyfin administrators can also have them search for something now, by opening its card on the TV. They choose what to download by their own rules.
 - A web page for changing how cards look on the TV app, with a preview. Only Jellyfin administrators can use it, and it changes for everyone. It's kept in `/var/lib/freeatre-companion`.
-- Has Jellyfin find text-free posters and title images for those cards, and has a web page for choosing, uploading and framing them. These are kept in the same folder and never change Jellyfin's own.
+- Has Jellyfin find text-free posters and title images for those cards, and has a web page for choosing, uploading and framing them. These are kept in the same folder and never change Jellyfin's own. Administrators can also work on libraries that only other people have.
 
 ## Install or update
 

@@ -144,6 +144,12 @@ function deleteLook(name) {
 
 // ---- Preview ----
 
+/** With the card's height, which is the picture and just enough for the tags, where it's solid. The same as in look.py */
+function shape(look) {
+  const height = PICTURE_HEIGHT * 100 + Math.floor((look.tagSize * 12 + look.tagPosition * 20 + 5) / 10);
+  return { ...look, height, fadeEnd: Math.floor(PICTURE_HEIGHT * 10000 / height) };
+}
+
 const pictures = new Map();
 /** Images need the sign-in, so they can't just be addresses */
 function jellyfinImage(id, kind) {
@@ -172,13 +178,13 @@ function drawLook() {
     const stage = view.querySelector('.stage');
     if (!stage) return;
     fillControls();
-    const { look } = tweak;
+    const look = shape(tweak.look);
     const size = cardSize(look);
     const rows = Math.ceil((SCREEN.height - SCREEN.top) / (size.height + look.spacing));
     const count = Math.min(tweak.items.length, rows * look.columns);
-    const shape = `${look.picture}/${count}`;
-    if (tweak.shape !== shape || !stage.children.length) {
-      tweak.shape = shape;
+    const showing = `${look.picture}/${count}`;
+    if (tweak.showing !== showing || !stage.children.length) {
+      tweak.showing = showing;
       stage.replaceChildren(el('div', { className: 'heading' }, 'Library'), ...tweak.items.slice(0, count).map((item, index) => card(item, look, {
         sample: SAMPLES[index],
         onpick: () => pickCard(index),
@@ -226,13 +232,13 @@ const imageFile = (part, pixels) => `/api/art/file/${part.file}/${pixels}`;
 
 /** Which images a card uses, the same way as PosterCard.kt */
 function artwork(item, look, pixels) {
-  const { p, t, c = [] } = item.art ?? {};
+  const { p, t, c = [], g = {} } = item.art ?? {};
   const chosen = c.includes('p');
   const file = (part) => imageFile(part, pixels);
   let picture = null;
-  if (chosen || (p && look.picture === 'clean')) picture = { url: file(p), x: p.x ?? 0, y: p.y ?? 0, zoom: p.zoom ?? 1 };
-  else if (look.picture === 'backdrop') picture = { kind: 'Backdrop', x: 0, y: 0, zoom: 1 };
-  if (!picture) return { picture: { kind: 'Primary', x: 0, y: 0, zoom: 1 }, title: null };
+  if (chosen || (p && look.picture === 'clean')) picture = { url: file(p), colour: p.colour, x: p.x ?? 0, y: p.y ?? 0, zoom: p.zoom ?? 1 };
+  else if (look.picture === 'backdrop') picture = { kind: 'Backdrop', colour: g.Backdrop, x: 0, y: 0, zoom: 1 };
+  if (!picture) return { picture: { kind: 'Primary', colour: g.Primary, x: 0, y: 0, zoom: 1 }, title: null };
   const mine = c.includes('t') ? t : null;
   let title = { kind: 'Logo', next: t?.file ? file(t) : null };
   if (mine?.use === 'none') title = null;
@@ -346,6 +352,7 @@ function layOut(node, look, width) {
   node.redo = () => layOut(node, look, width);
   const height = width * look.height / 100;
   const { picture, title: titleArt } = node.art;
+  const background = (look.gradient === 'picture' && picture.colour) || look.background;
   const image = node.querySelector('.solid img');
   const pictureRatio = image.naturalWidth / image.naturalHeight || 2 / 3;
   const framed = frame(picture, pictureRatio);
@@ -361,7 +368,7 @@ function layOut(node, look, width) {
     'picture-left': `${framed.left * width}px`,
     'picture-top': `${framed.top * width}px`,
     corner: `${width * look.corners / 100}px`,
-    background: look.background,
+    background,
     start: `${start}%`,
     end: `${end}%`,
     border: look.border,
@@ -396,7 +403,7 @@ function layOut(node, look, width) {
     'title-middle': `${middle}px`,
     'title-grow': scale,
     'title-blur': `${titleWidth * 0.035}px`,
-    'title-shadow': `color-mix(in srgb, ${look.background} ${look.titleShadow}%, transparent)`,
+    'title-shadow': `color-mix(in srgb, ${background} ${look.titleShadow}%, transparent)`,
     'title-fade': 1 - look.titleFade / 100,
     'title-x': `${(across - width / 2) * look.cardGrow / 100}px`,
     'title-y': `${(middle - height / 2) * look.cardGrow / 100}px`,
@@ -432,7 +439,7 @@ function placeStage() {
   let x = 0;
   let y = 0;
   if (tweak.close) {
-    const { width, height, left } = cardSize(tweak.look);
+    const { width, height, left } = cardSize(shape(tweak.look));
     const { columns, spacing } = tweak.look;
     const keep = (middle, size) => Math.max(0, Math.min(size - size / zoom, middle - size / zoom / 2));
     x = keep(left + (tweak.picked % columns) * (width + spacing) + width / 2, SCREEN.width);

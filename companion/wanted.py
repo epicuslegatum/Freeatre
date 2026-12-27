@@ -63,6 +63,12 @@ class Arr:
         return {r[field] for r in records if r.get(field)}
 
 
+def is_limited(policy):
+    """Ratings can't be checked for things that aren't in Jellyfin, so leave them out for
+    anyone whose account is limited, such as a child's"""
+    return policy.get("MaxParentalRating") is not None or bool(policy.get("AllowedTags") or policy.get("BlockUnratedItems"))
+
+
 class Cached:
     """Remembers results for a while"""
 
@@ -340,11 +346,9 @@ class Wanted:
             if check_id(me["Id"]) != jellyfin.user:
                 raise ApiError(401, "Sign in again")
             policy = me.get("Policy") or {}
-            # Ratings can't be checked for things that aren't in Jellyfin, so leave them out for
-            # anyone whose account is limited, such as a child's
-            limited = policy.get("MaxParentalRating") is not None or bool(policy.get("AllowedTags") or policy.get("BlockUnratedItems"))
+            limited = is_limited(policy)
             items = jellyfin.items(
-                recursive="true", includeItemTypes="Series,Movie", fields="ProviderIds", enableImageTypes="Logo", enableUserData="false"
+                recursive="true", includeItemTypes="Series,Movie", fields="ProviderIds", enableImageTypes="Logo,Primary,Backdrop", enableUserData="false"
             )
             return {"limited": limited, "library": Library(items)}
 
