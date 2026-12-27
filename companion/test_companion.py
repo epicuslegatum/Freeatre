@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import socket
 import struct
 import tempfile
 import threading
@@ -14,7 +15,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
@@ -206,7 +207,7 @@ FakeTmdb.reply = lambda self, status, data=None: FakeJellyfin.reply(self, status
 
 
 def serve(handler, port=0):
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = common.Server(("127.0.0.1", port), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -328,6 +329,44 @@ class CompanionTest(unittest.TestCase):
         text = self.call("POST", "/api/export", {"name": "Buffyverse", "items": items})[1]["text"]
         result = self.call("POST", "/api/match", {"text": text})[1]
         self.assertEqual(([i["id"] for i in items], []), ([i["id"] for i in result["items"]], result["problems"]))
+
+    def send_raw(self, length, body=b"", path="/api/search", token="bad"):
+        """The answer to a request with exactly this for its length"""
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) as sock:
+            head = f"POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nX-Freeatre-User: {FakeJellyfin.USER}\r\n"
+            sock.sendall(f"{head}X-Freeatre-Token: {token}\r\nContent-Length: {length}\r\n\r\n".encode() + body)
+            return int(sock.recv(100).split()[1])
+
+    def test_refuses_bad_lengths(self):
+        # Without waiting for any of it
+        for length in ("-1", "abc", "+5", "1.5", "²"):
+            self.assertEqual(400, self.send_raw(length), length)
+        self.assertEqual(413, self.send_raw("9" * 400))
+        self.assertEqual(413, self.send_raw(common.MAX_BODY + 1))
+
+    def test_checks_sign_in_before_reading_much(self):
+        self.assertEqual(401, self.send_raw(common.MAX_UPLOAD, path="/api/art/upload"))
+        self.assertEqual(401, self.send_raw(common.MAX_BODY))
+        big = json.dumps({"term": "angel", "more": "x" * common.MAX_UNKNOWN}).encode()
+        self.assertEqual(200, self.send_raw(len(big), big, token="good"))
+
+    def test_limits_connections(self):
+        with mock.patch.object(self.server, "most_each", 5):
+            waiting = [socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) for _ in range(5)]
+            for _ in range(100):
+                if self.server.open.total() == 5:
+                    break
+                time.sleep(0.02)
+            with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=5) as extra:
+                self.assertEqual(b"", extra.recv(10))
+            for sock in waiting:
+                sock.close()
+            for _ in range(100):
+                if not self.server.open:
+                    break
+                time.sleep(0.02)
+        self.assertEqual({}, dict(self.server.open))
+        self.assertEqual(200, self.call("GET", "/api/playlists")[0])
 
     def test_unreachable_jellyfin(self):
         with self.assertRaises(common.ApiError) as raised:

@@ -1,15 +1,20 @@
 """What the front and the worker share: talking to Jellyfin and answering requests"""
 
 import json
+import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "0.7"
+VERSION = "0.8"
 MAX_BODY = 2 * 1024 * 1024
 MAX_UPLOAD = 30 * 1024 * 1024
+# The most to read from someone before checking that they're signed in
+MAX_UNKNOWN = 64 * 1024
 
 FOREVER = "public, max-age=31536000, immutable"
 
@@ -119,6 +124,49 @@ def as_user(jellyfin_url, headers):
     return Jellyfin(jellyfin_url, token, check_id(user))
 
 
+class Server(ThreadingHTTPServer):
+    """Refuses connections once there are too many, so that they can't use up the computer"""
+
+    daemon_threads = True
+    most, most_each = 200, 40
+
+    def __init__(self, *args):
+        self.open, self.open_lock = Counter(), threading.Lock()
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        with self.open_lock:
+            full = self.open.total() >= self.most or self.open[client_address[0]] >= self.most_each
+            if not full:
+                self.open[client_address[0]] += 1
+        if full:
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except RuntimeError:
+            # Couldn't start a thread
+            self.closed(client_address)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.closed(client_address)
+
+    def closed(self, client_address):
+        with self.open_lock:
+            self.open[client_address[0]] -= 1
+            if self.open[client_address[0]] <= 0:
+                del self.open[client_address[0]]
+
+    def handle_error(self, request, client_address):
+        # People close pages while they're loading all the time
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
     """Answers with JSON from route(), turning errors into messages"""
 
@@ -158,11 +206,25 @@ class Handler(BaseHTTPRequestHandler):
         # Browsers can't send this type from another website without permission
         if self.headers.get_content_type() != "application/json":
             raise ApiError(415, "Expected JSON")
-        length = int(self.headers.get("Content-Length") or 0)
+        text = self.headers.get("Content-Length") or "0"
+        if not (text.isascii() and text.isdigit()):
+            # Reading a negative length would never stop
+            self.close_connection = True
+            raise ApiError(400, "That isn't a valid length")
+        length = int(text[:20])
         if length > (MAX_UPLOAD if self.path == "/api/art/upload" else MAX_BODY):
             self.close_connection = True
             raise ApiError(413, "That's too large")
+        if length > MAX_UNKNOWN:
+            try:
+                self.check_sender()
+            except ApiError:
+                self.close_connection = True
+                raise
         return self.rfile.read(length)
+
+    def check_sender(self):
+        """Before reading something big"""
 
     def read_body(self):
         if self.command == "GET":

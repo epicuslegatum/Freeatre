@@ -91,6 +91,27 @@ class HiddenItemsTest {
     }
 
     @Test
+    fun `Finds ids anywhere in some text`() {
+        for (found in listOf(
+            film,
+            "\"$film\"",
+            "{\"Id\":\"${film.uppercase()}\"}",
+            "x$show",
+        )) {
+            assertTrue(found, mentions(found, hidden.keys))
+        }
+        for (other in listOf(
+            "",
+            "\"${film.drop(1)}\"",
+            "\"0$film\"",
+            "a b c",
+            "\"${"0".repeat(32)}\"",
+        )) {
+            assertFalse(other, mentions(other, hidden.keys))
+        }
+    }
+
+    @Test
     fun `Shows what's inside a hidden item`() {
         val answer = """{"Items":[{"Id":"1","SeriesId":"$show"}]}"""
         val dashed = "00000000-0000-0000-0000-000000000bbb"

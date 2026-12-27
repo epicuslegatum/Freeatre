@@ -11,10 +11,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from common import FOREVER, ApiError, Handler, Jellyfin, as_user, check_id
+from common import FOREVER, ApiError, Handler, Jellyfin, Server, as_user, check_id
 
 WEB = Path(__file__).resolve().parent / "web"
 FILES = {
@@ -58,6 +57,9 @@ class FrontHandler(Handler):
                 self.reply(status, data, content_type, forever)
         else:
             super().api()
+
+    def check_sender(self):
+        as_user(self.jellyfin_url, self.headers).me()
 
     def route(self):
         body = self.read_body()
@@ -129,8 +131,7 @@ def main():
     FrontHandler.jellyfin_url = os.environ.get("JELLYFIN_URL") or "http://localhost:8096"
     FrontHandler.worker_url = f"http://127.0.0.1:{args.worker_port}"
     FrontHandler.restart_file = args.restart_file
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), FrontHandler)
-    server.daemon_threads = True
+    server = Server(("0.0.0.0", args.port), FrontHandler)
     print(f"Freeatre companion on port {args.port}", flush=True)
     server.serve_forever()
 

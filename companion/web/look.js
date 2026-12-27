@@ -219,11 +219,16 @@ function overhang(look) {
   return Math.max(0, title - 1, look.cardGrow / 100) / 2 + 0.02;
 }
 
+/** Originals can be several megabytes, so these are copies this many pixels wide. It has to be one of sizes.py's */
+const SMALL = 480;
+const LARGE = 1280;
+const imageFile = (part, pixels) => `/api/art/file/${part.file}/${pixels}`;
+
 /** Which images a card uses, the same way as PosterCard.kt */
-function artwork(item, look) {
+function artwork(item, look, pixels) {
   const { p, t, c = [] } = item.art ?? {};
   const chosen = c.includes('p');
-  const file = (part) => `/api/art/file/${part.file}`;
+  const file = (part) => imageFile(part, pixels);
   let picture = null;
   if (chosen || (p && look.picture === 'clean')) picture = { url: file(p), x: p.x ?? 0, y: p.y ?? 0, zoom: p.zoom ?? 1 };
   else if (look.picture === 'backdrop') picture = { kind: 'Backdrop', x: 0, y: 0, zoom: 1 };
@@ -241,8 +246,8 @@ function artwork(item, look) {
  *
  * @param sample a reason to show, as if it's missing
  */
-function card(item, look, { sample = null, onpick = null } = {}) {
-  const art = artwork(item, look);
+function card(item, look, { sample = null, onpick = null, pixels = SMALL } = {}) {
+  const art = artwork(item, look, pixels);
   const tags = sample
     ? [el('span', { className: 'why' }, sample)]
     : [el('span', {}, String(item.year ?? '')),

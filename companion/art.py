@@ -229,9 +229,11 @@ class Art:
             raise ApiError(404, "That image isn't here") from ex
 
     def read_sized(self, name, width):
-        """A copy that's this wide, or less if the original is"""
-        if not sizes.AVAILABLE or width not in sizes.WIDTHS:
+        """A copy that's this wide, or less if the original is. Without Pillow it's the original"""
+        if width not in sizes.WIDTHS:
             raise ApiError(404, "There aren't any of that size")
+        if not sizes.AVAILABLE:
+            return self.read(name)
         path = self.folder / name if self.folder else None
         if not path or not path.exists():
             raise ApiError(404, "That image isn't here")

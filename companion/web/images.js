@@ -145,9 +145,10 @@ function drawImage() {
   const strip = view.querySelector('.strip');
   const { look, neighbours } = frameEditor;
   const item = editedItem();
-  const selected = card(item, look);
+  // Bigger than the rest of the page shows them, for zooming in
+  const selected = card(item, look, { pixels: LARGE });
   selected.classList.add('on', 'mine');
-  const resting = card(item, look);
+  const resting = card(item, look, { pixels: LARGE });
   resting.classList.add('mine');
   const [first, second, third] = neighbours.map((other) => card(other, look));
   const cards = innerWidth < 700 ? [selected, first, resting] : [first, selected, second, resting, third];
@@ -325,7 +326,7 @@ function showPart(part) {
   const group = (title, children) => (children.length ? [el('h2', {}, title), el('div', { className: 'thumbs' }, ...children)] : []);
   const tmdb = (list, kind, text) => list.map((image) => thumb(`https://image.tmdb.org/t/p/${kind === 'backdrop' ? 'w300' : 'w185'}${image.path}`, image.ratio, kind === 'title',
     (button) => run(button, async () => choose(part, await api('POST', 'art/fetch', { kind, path: image.path }), text))));
-  const mine = (image, text) => (image ? [thumb(`/api/art/file/${image.file}`, image.ratio, part === 'title', () => choose(part, image, text))] : []);
+  const mine = (image, text) => (image ? [thumb(imageFile(image, SMALL), image.ratio, part === 'title', () => choose(part, image, text))] : []);
   const own = [uploadButton(part), linkButton(part)];
   box.replaceChildren(...[
     problem ? el('p', { className: 'error' }, `${problem}.`) : null,

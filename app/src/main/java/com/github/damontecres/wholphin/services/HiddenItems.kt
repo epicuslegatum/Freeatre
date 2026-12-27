@@ -202,7 +202,7 @@ internal fun removeHidden(
     hidden: Set<String>,
 ): String {
     // Reading it all is slow, and there's usually nothing to do
-    if (hidden.none { text.contains(it, ignoreCase = true) }) return text
+    if (!mentions(text, hidden)) return text
     return try {
         when (val json = Json.parseToJsonElement(text)) {
             is JsonArray -> JsonArray(json.filterNot { it.isHidden(hidden) })
@@ -213,6 +213,23 @@ internal fun removeHidden(
         Timber.w(ex, "Could not check a list for hidden items")
         text
     }
+}
+
+/**
+ * Whether any of these ids are in some text, going through it only once however many there are
+ */
+internal fun mentions(
+    text: String,
+    ids: Set<String>,
+): Boolean {
+    var start = 0
+    for (at in 0..text.length) {
+        val char = if (at < text.length) text[at] else ' '
+        if (char in '0'..'9' || char in 'a'..'f' || char in 'A'..'F') continue
+        if (at - start == ID_LENGTH && text.substring(start, at).lowercase() in ids) return true
+        start = at + 1
+    }
+    return false
 }
 
 private fun JsonObject.withoutHidden(hidden: Set<String>): JsonObject {

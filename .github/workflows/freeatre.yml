@@ -69,6 +69,10 @@ jobs:
             echo "BUILD_TYPE=debug" >> "$GITHUB_ENV"
           fi
 
+      # Before publishing, since TVs offer whatever is published as an update
+      - name: Test
+        run: ./gradlew testDefaultDebugUnitTest
+
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,6 +92,3 @@ jobs:
           gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
           gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" \
             --title "$(git describe --tags --long --match 'v*')" -F notes.md out/*.apk
-
-      - name: Test
-        run: ./gradlew testDefaultDebugUnitTest
