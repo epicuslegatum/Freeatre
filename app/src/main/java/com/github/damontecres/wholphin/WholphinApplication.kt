@@ -95,9 +95,9 @@ class WholphinApplication :
                 )
             dialog {
                 text =
-                    "Freeatre has crashed! Would you like to attempt to " +
+                    "Crow's Nest has crashed! Would you like to attempt to " +
                     "send a crash report to your Jellyfin server?"
-                title = "Freeatre Crash Report"
+                title = "Crow's Nest Crash Report"
                 positiveButtonText = "Send"
                 negativeButtonText = "Do not send"
             }

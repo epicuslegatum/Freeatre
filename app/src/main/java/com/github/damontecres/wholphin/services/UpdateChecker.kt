@@ -57,6 +57,7 @@ class UpdateChecker
         @param:StandardOkHttpClient private val okHttpClient: OkHttpClient,
     ) {
         companion object {
+            // The app was called this before. Installed copies look for it, so it can't change with the name
             const val ASSET_NAME = "Freeatre"
             const val APK_NAME = "$ASSET_NAME.apk"
 
@@ -325,7 +326,7 @@ class UpdateChecker
                                 MediaStore.Files.FileColumns.DISPLAY_NAME,
                             ),
                             "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.MIME_TYPE} = ?",
-                            arrayOf(context.getString(R.string.app_name) + "%", APK_MIME_TYPE),
+                            arrayOf("$ASSET_NAME%", APK_MIME_TYPE),
                             null,
                         )?.use { cursor ->
                             while (cursor.moveToNext()) {

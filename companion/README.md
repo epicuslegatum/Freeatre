@@ -1,4 +1,4 @@
-# Freeatre companion
+# Crow's Nest companion
 
 Runs on the home server alongside Jellyfin. It needs Python 3, and Pillow (Debian's `python3-pil`, which the install script adds) to make sharp images in the size that the TV shows them. Image originals are kept in `/var/lib/freeatre-companion`, usually 1 to 2 MB for each film and show. It does four things:
 
@@ -31,7 +31,7 @@ It's kept as tags in Jellyfin: `hidden` for everyone, or `hidden-<name>` for one
 
 Only administrators can change tags, so when anyone else hides something it works straight away but its tag is added the next time an administrator uses Freeatre.
 
-This only hides things in Freeatre. For other Jellyfin apps, also block the tag for that person in Jellyfin's dashboard, under Parental control.
+This only hides things in Crow's Nest. For other Jellyfin apps, also block the tag for that person in Jellyfin's dashboard, under Parental control.
 
 ## To update
 

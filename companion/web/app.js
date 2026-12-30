@@ -207,7 +207,7 @@ function showSignIn() {
         });
       },
     },
-    el('h1', {}, 'Freeatre'),
+    el('h1', {}, "Crow's Nest"),
     el('p', { className: 'quiet' }, 'Use your Jellyfin account.'),
     el('label', {}, el('span', {}, 'User name'), username),
     el('label', {}, el('span', {}, 'Password'), password),

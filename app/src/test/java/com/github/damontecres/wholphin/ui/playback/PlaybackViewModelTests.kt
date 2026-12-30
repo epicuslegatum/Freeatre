@@ -82,6 +82,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Date
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -528,9 +530,32 @@ class PlaybackViewModelTests {
 
             viewModel.state.value.also { state ->
                 Assert.assertNull(state.nextUp)
-                Assert.assertTrue(state.hasNext)
+                Assert.assertEquals(1, state.playlistIndex)
+                Assert.assertEquals(movie2, state.currentPlayback?.item?.data)
             }
             verify(exactly = 0) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Shuffle keeps playing when nobody touches the remote, but other lists stop`() =
+        runTest(testDispatcher) {
+            for (shuffle in listOf(true, false)) {
+                setupForPlaylist()
+                setupPreferences {
+                    showNextUpWhen = ShowNextUpWhen.NEXT_UP_NEVER
+                    autoPlayNext = true
+                    passOutProtectionMs = 2.hours.inWholeMilliseconds
+                }
+
+                val viewModel = createViewModel(Destination.PlaybackList(playlist.id, shuffle = shuffle))
+                viewModel.lastInteractionDate = Date(Date().time - 3.hours.inWholeMilliseconds)
+                Assert.assertEquals(shuffle, viewModel.shouldAutoPlayNextUp())
+
+                viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+                testScheduler.advanceUntilIdle()
+
+                Assert.assertEquals(if (shuffle) 1 else 0, viewModel.state.value.playlistIndex)
+            }
         }
 
     @Test

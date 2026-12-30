@@ -580,7 +580,7 @@ class Art:
                 asker = None
         if not asker:
             names = " or ".join(library["people"][:3])
-            problem = f"To see images to pick from, open Freeatre on the TV as {names} first. Uploading and links work now"
+            problem = f"To see images to pick from, open Crow's Nest on the TV as {names} first. Uploading and links work now"
         # Jellyfin's own images don't need an account, and it would refuse this one if it doesn't have the library
         owner = jellyfin if library is None else Jellyfin(jellyfin.url)
         mine = {}

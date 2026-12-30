@@ -1159,6 +1159,11 @@ class PlaybackViewModel
                                     _state.update { it.copy(nextUp = nextItem.item) }
                                 }
 
+                                shouldAutoPlayNextUp() -> {
+                                    Timber.v("Not showing next up, so playing it immediately")
+                                    playNextUp()
+                                }
+
                                 else -> {
                                     controllerViewState.showControls()
                                 }
@@ -1366,7 +1371,8 @@ class PlaybackViewModel
                 }
             }
 
-        private var lastInteractionDate: Date = Date()
+        @VisibleForTesting
+        internal var lastInteractionDate: Date = Date()
 
         /**
          * Tracks interactions with the UI for passout protection
@@ -1376,10 +1382,15 @@ class PlaybackViewModel
             lastInteractionDate = Date()
         }
 
+        /** Shuffling is for leaving it to play, so that isn't stopped by nobody touching the remote for a while */
+        private val isShuffled get() =
+            (destination as? Destination.PlaybackList)?.shuffle == true ||
+                (destination as? Destination.Playback)?.shuffle == true
+
         fun shouldAutoPlayNextUp(): Boolean =
             preferences.appPreferences.playbackPreferences.let {
                 it.autoPlayNext &&
-                    if (it.passOutProtectionMs > 0) {
+                    if (it.passOutProtectionMs > 0 && !isShuffled) {
                         (Date().time - lastInteractionDate.time) < it.passOutProtectionMs
                     } else {
                         true

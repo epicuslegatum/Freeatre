@@ -1,4 +1,6 @@
-# Freeatre
+# Crow's Nest
+
+This was called Freeatre, which is still the name of the repository, the downloads and the server's folders.
 
 A personal fork of [Wholphin](https://github.com/damontecres/Wholphin), an Android TV client for Jellyfin. The upstream README follows.
 
